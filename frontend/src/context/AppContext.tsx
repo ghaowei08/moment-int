@@ -1,7 +1,6 @@
 import { CssBaseline, ThemeProvider, createTheme } from "@mui/material";
 import type { ReactNode } from "react";
 import { ListingProvider } from "./ListingContext";
-import { ListingDetailProvider } from "./ListingDetailContext";
 import { AuthProvider } from "./AuthContext";
 import { ReportProvider } from "./ReportContext";
 
@@ -25,7 +24,7 @@ export function AppContext({ children }: { children: ReactNode }) {
       <CssBaseline />
       <AuthProvider>
         <ListingProvider>
-          <ListingDetailProvider><ReportProvider>{children}</ReportProvider></ListingDetailProvider>
+          <ReportProvider>{children}</ReportProvider>
         </ListingProvider>
       </AuthProvider>
     </ThemeProvider>

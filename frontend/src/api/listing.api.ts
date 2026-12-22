@@ -1,5 +1,4 @@
 import type { ListingPageData } from "../interface/listing.interface";
-import type { ListingDetailData } from "../interface/listing-detail.interface";
 
 export class ListingApiError extends Error {
   constructor(readonly status: number) {
@@ -17,8 +16,4 @@ async function requestListings<T>(path: string, signal: AbortSignal): Promise<T>
 
 export function readListings(query: string, signal: AbortSignal): Promise<ListingPageData> {
   return requestListings(`/api/listings/plans?${query}`, signal);
-}
-
-export function readListingDetail(listingId: string, signal: AbortSignal): Promise<ListingDetailData> {
-  return requestListings(`/api/listings/${encodeURIComponent(listingId)}`, signal);
 }

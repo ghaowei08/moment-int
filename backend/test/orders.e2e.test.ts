@@ -1586,3 +1586,46 @@ test("user bootstrap preserves a nonempty table even without an admin username",
     await prisma.user.update({ where: { id: existing.id }, data: { username: "admin" } });
   }
 });
+
+test("storefront checkout validates a multi-plan total and replays the order", async t => {
+  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+  t.after(() => app.close());
+  await app.listen(0, "127.0.0.1");
+  const origin = await app.getUrl();
+  const catalog = await fetch(origin + "/listings/plans?pageSize=2");
+  assert.equal(catalog.status, 200);
+  const { items: plans } = await catalog.json() as Awaited<ReturnType<ListingService["listPlans"]>>;
+  assert.equal(plans.length, 2);
+  const totalCents = plans.reduce((sum, plan) => sum + Math.round(Number(plan.priceMyr) * 100), 0);
+  const payment = {
+    checkoutId: randomUUID(),
+    buyerToken: randomUUID(),
+    paidAmountMyr: (totalCents / 100).toFixed(2),
+    items: plans.map(plan => ({ sellerSku: plan.sellerSku, quantity: 1 })),
+  };
+  const submit = (paidAmountMyr: string, path = "/orders/website/checkout") => fetch(origin + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...payment, paidAmountMyr }),
+  });
+  assert.equal((await submit(payment.paidAmountMyr, "/orders/website")).status, 401);
+  assert.equal((await submit(((totalCents + 1) / 100).toFixed(2))).status, 400);
+  const response = await submit(payment.paidAmountMyr);
+  assert.equal(response.status, 200);
+  const { id, replay } = await response.json() as { id: string; replay: boolean };
+  assert.equal(replay, false);
+  const retried = await submit(payment.paidAmountMyr);
+  assert.equal(retried.status, 200);
+  assert.deepEqual(await retried.json(), { id, replay: true });
+
+  const orderPath = "/orders/website/" + id;
+  await request(app, orderPath, randomUUID(), 404);
+  await request(app, orderPath + "/delivery", payment.buyerToken, 400);
+  await request(app, "/orders/website/polling", checkoutToken, 400, {});
+  const order = await waitFor(
+    () => request<OrdersBuyerOrder & { paidAmountMyr: string }>(app, orderPath, payment.buyerToken, 200),
+    order => order.items.every(item => item.units.every(unit => unit.lpa)),
+  );
+  assert.equal(order.paidAmountMyr, payment.paidAmountMyr);
+  assert.deepEqual(order.items.map(item => item.units.length), [1, 1]);
+});

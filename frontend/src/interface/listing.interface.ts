@@ -17,8 +17,7 @@ export interface ListingPageData {
 }
 
 export interface WebsitePlan extends Pick<ListingSummary, "id" | "destination" | "productType"> {
-  listingId: string;
-  allowanceKey: string;
+  sellerSku: string;
   allowanceLabel: string;
   days: number;
   priceMyr: string;

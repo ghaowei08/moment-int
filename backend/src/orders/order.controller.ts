@@ -10,11 +10,25 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { CheckoutGuard } from "../../libs/guard/checkout.guard";
+import { bodyObject } from "../helper/validation";
 import { OrdersService } from "./orders.service";
 
 @Controller("orders")
 export class OrderController {
   constructor(private readonly orders: OrdersService) {}
+
+  @Post("website/checkout")
+  @HttpCode(200)
+  @Header("Cache-Control", "no-store")
+  checkout(@Body() input: unknown) {
+    const { checkoutId, buyerToken, paidAmountMyr, items } = bodyObject(input);
+    return this.orders.receiveOrder("website", {
+      checkoutId,
+      buyerToken,
+      paidAmountMyr,
+      items,
+    });
+  }
 
   @Post(":channel")
   @HttpCode(200)

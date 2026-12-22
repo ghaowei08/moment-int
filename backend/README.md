@@ -82,6 +82,8 @@ To run the API against the local seeded database, configure `WEBSITE_CHECKOUT_TO
 
 A seeded example is `WEBSITE/A-0021-ES-AU-T-ab2-30D/60D-20GB` at MYR 78.60 per unit. Use quantity 3 and `paidAmountMyr: "235.80"`. The worker persists one stable purchase key per eSIM and processes the mock result after acceptance. A refund request holds the selected LPA. Mock completion records the buyer refund amount and revokes that LPA in the application. Payments and provider issuance use local mocks.
 
+The browser storefront uses `POST /orders/website/checkout` with mock payment. The endpoint accepts the checkout ID, buyer token, total and selected SKUs, validates them against confirmed prices, and creates the order through the same intake service.
+
 ## Supplier purchase results
 
 All three sales channels use the same purchase flow. `POST /purchases/provider-webhook` accepts signed provider callbacks when `WEBBOOK_PROVIDER_SECRET` is set. It uses the signature format in [provider-api.md §7.5](../original/provider-api.md#75-signature). Array elements use dot paths with zero-based indices, matching the dot paths for nested objects. Mock purchase delivery works without configuring the webhook secret.

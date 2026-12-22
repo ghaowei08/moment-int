@@ -1,16 +1,20 @@
 import { LinearProgress } from "@mui/material";
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AppContext } from "../context/AppContext";
 import { AdminLayout } from "../layout/AdminLayout";
 import { AuthLayout } from "../layout/AuthLayout";
 import { PublicLayout } from "../layout/PublicLayout";
-import { ListingDetailPage } from "../page/ListingDetailPage";
 import { ListingPage } from "../page/ListingPage";
 import { NotFoundPage } from "../page/NotFoundPage";
 
 const LoginPage = lazy(() => import("../page/auth/LoginPage").then(module => ({ default: module.LoginPage })));
 const ReportsPage = lazy(() => import("../page/admin/ReportsPage").then(module => ({ default: module.ReportsPage })));
+
+function CatalogRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: "/listings", search }} replace />;
+}
 
 export function AppRouter() {
   return (
@@ -20,7 +24,7 @@ export function AppRouter() {
           <Route element={<PublicLayout />}>
             <Route index element={<Navigate to="/listings" replace />} />
             <Route path="listings" element={<ListingPage />} />
-            <Route path="listings/:listingId" element={<ListingDetailPage />} />
+            <Route path="listings/:listingId" element={<CatalogRedirect />} />
             <Route path="*" element={<NotFoundPage />} />
           </Route>
           <Route path="auth" element={<AuthLayout />}>
