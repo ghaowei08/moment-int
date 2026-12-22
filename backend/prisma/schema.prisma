@@ -1,0 +1,321 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum Channel {
+  WEBSITE
+  SHOPEE_MY
+  LAZADA_MY
+}
+
+model AuthAdmin {
+  id           String        @id @default(cuid())
+  username     String        @unique
+  passwordHash String
+  passwordSalt String
+  demo         Boolean       @default(false)
+  sessions     AuthSession[]
+}
+
+model AuthSession {
+  id            String             @id @default(cuid())
+  adminId       String
+  admin         AuthAdmin          @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  refreshTokens AuthRefreshToken[]
+
+  @@index([expiresAt])
+  @@index([adminId])
+}
+
+model AuthRefreshToken {
+  tokenHash String      @id
+  sessionId String
+  session   AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  usedAt    DateTime?
+
+  @@index([sessionId])
+}
+
+enum ProductType {
+  DAILY_PACK
+  DATA_PACK
+}
+
+enum ActivationType {
+  AUTO_ACTIVATE
+  ACTIVATE_ON_ORDER
+}
+
+enum ListingState {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+model Product {
+  productCode     String           @id
+  productName     String
+  destinationKey  String
+  countryCodes    Json
+  productType     ProductType
+  allowanceKey    String
+  usageDays       Int
+  validityDays    Int
+  activationType  ActivationType
+  netCostUsd      Decimal
+  ruleDescription String?
+  isOnSale        Boolean          @default(true)
+  syncedAt        DateTime         @default(now())
+  variants        ListingDetail[]
+
+  @@index([destinationKey, productType, isOnSale])
+  @@map("ProviderProduct")
+}
+
+model Listing {
+  id                String           @id @default(cuid())
+  channel           Channel
+  listingKey        String
+  destinationKey    String
+  productType       ProductType
+  title             String
+  externalListingId String?
+  state             ListingState
+  priceRevision     Int              @default(0)
+  variants          ListingDetail[]
+  pricingChanges    PricingChange[]
+
+  @@unique([channel, listingKey])
+  @@unique([channel, externalListingId])
+  @@unique([id, channel])
+}
+
+model ListingDetail {
+  id                String          @id @default(cuid())
+  listingId         String
+  channel           Channel
+  listing           Listing         @relation(fields: [listingId, channel], references: [id, channel])
+  productCode       String
+  product           Product @relation(fields: [productCode], references: [productCode])
+  allowanceKey      String
+  usageDays         Int
+  sellerSku         String          @unique
+  externalVariantId String?
+  basePriceMyr      Decimal
+  overridePriceMyr  Decimal?
+  confirmedPriceMyr Decimal?
+  priceConfirmedAt  DateTime?
+  isActive          Boolean         @default(true)
+  orderItems        OrderItem[]
+  pricingChanges    PricingChange[]
+  mockMarketPrice   PricingMarketplacePrice?
+
+  @@unique([listingId, allowanceKey, usageDays])
+  @@unique([listingId, externalVariantId])
+  @@unique([channel, productCode])
+  @@map("ListingVariant")
+}
+
+model PricingConfig {
+  id               String   @id
+  version          Int      @default(1)
+  markupMultiplier Decimal
+  usdToMyrRate     Decimal
+  updatedAt        DateTime @updatedAt
+}
+
+enum PricingSyncState {
+  PENDING
+  FAILED
+  SYNCED
+}
+
+model PricingChange {
+  id              String           @id @default(cuid())
+  listingId       String
+  listing         Listing          @relation(fields: [listingId], references: [id])
+  listingDetailId String
+  listingDetail   ListingDetail    @relation(fields: [listingDetailId], references: [id])
+  revision        Int
+  targetPriceMyr  Decimal
+  state           PricingSyncState @default(PENDING)
+  error           String?
+  syncedAt        DateTime?
+
+  @@unique([listingId, revision])
+  @@index([listingDetailId, revision])
+  @@index([listingId, state])
+}
+
+model PricingMarketplacePrice {
+  listingDetailId String        @id
+  listingDetail   ListingDetail @relation(fields: [listingDetailId], references: [id])
+  channel         Channel
+  revision        Int
+  priceMyr        Decimal
+}
+
+enum ProcurementState {
+  NEW
+  SUBMITTING
+  WAITING_PROVIDER
+  ISSUED
+  FAILED
+  CANCELED
+}
+
+enum QrAccessState {
+  OPEN
+  HELD
+  REVOKED
+}
+
+enum EsimUsageState {
+  UNKNOWN
+  NOT_ACTIVATED
+  INSTALLED
+  ACTIVATED
+  USAGE_RECORDED
+}
+
+enum BuyerRefundState {
+  REQUESTED
+  PAID
+}
+
+enum SettlementSource {
+  WEBSITE_PAYMENT
+  SHOPEE_ESCROW
+  LAZADA_FINANCE
+}
+
+model Order {
+  id                     String       @id @default(cuid())
+  channel                Channel
+  externalOrderId        String
+  checkoutSnapshot       String
+  deliveryCredentialHash String?
+  paidAt                 DateTime     @default(now())
+  buyerPaidMyr           Decimal
+  items                  OrderItem[]
+  refunds                RefundCase[]
+  settlement             SettlementSnapshot?
+
+  @@unique([channel, externalOrderId])
+}
+
+model SettlementSnapshot {
+  orderId         String           @id
+  order           Order            @relation(fields: [orderId], references: [id])
+  source          SettlementSource
+  revision        Int
+  confirmed       Boolean
+  sourceAmountMyr Decimal
+  coveredRefunds  Json
+  evidence        Json
+  evidenceKey     String
+  recordedAt      DateTime         @default(now())
+}
+
+model OrderItem {
+  id                  String         @id @default(cuid())
+  externalLineId      String
+  orderId             String
+  order               Order          @relation(fields: [orderId], references: [id])
+  variationId         String
+  variation           ListingDetail @relation(fields: [variationId], references: [id])
+  productCodeSnapshot String
+  productNameSnapshot String
+  sellerSkuSnapshot   String
+  quantity            Int
+  unitPriceMyr        Decimal
+  linePaidMyr         Decimal
+  units               EsimUnit[]
+
+  @@unique([orderId, externalLineId])
+}
+
+model EsimUnit {
+  id                String           @id @default(cuid())
+  orderItemId       String
+  orderItem         OrderItem        @relation(fields: [orderItemId], references: [id])
+  unitNo            Int
+  idempotencyKey    String           @unique
+  providerReference String           @unique
+  providerOrderNo   String?          @unique
+  providerErrorCode String?
+  providerErrorMessage String?
+  iccid             String?          @unique
+  lpaPayload        String?
+  procurementState  ProcurementState @default(NEW)
+  qrAccessState     QrAccessState    @default(OPEN)
+  usageState        EsimUsageState   @default(UNKNOWN)
+  usageObservedAt   DateTime?
+  costUsdSnapshot   Decimal?
+  fxUsdToMyr        Decimal?
+  submittedAt       DateTime?
+  issuedAt          DateTime?
+  refund            RefundUnit?
+
+  @@unique([orderItemId, unitNo])
+  @@index([procurementState, qrAccessState])
+}
+
+model RefundCase {
+  id        String      @id @default(cuid())
+  orderId   String
+  order     Order       @relation(fields: [orderId], references: [id])
+  requestId String
+  createdAt DateTime    @default(now())
+  unit      RefundUnit?
+
+  @@unique([orderId, requestId])
+}
+
+model RefundUnit {
+  id                String           @id @default(cuid())
+  refundCaseId      String           @unique
+  refundCase        RefundCase       @relation(fields: [refundCaseId], references: [id])
+  esimUnitId        String           @unique
+  esimUnit          EsimUnit         @relation(fields: [esimUnitId], references: [id])
+  buyerRefundState  BuyerRefundState @default(REQUESTED)
+  buyerPaidBackMyr  Decimal?
+  buyerPaidBackAt   DateTime?
+  providerCreditUsd Decimal?
+  usageStateAtRequest EsimUsageState @default(UNKNOWN)
+  usageObservedAtRequest DateTime?
+}
+
+// Local fake provider storage. The idempotency key simulates the upstream purchase contract.
+model MockProviderPurchase {
+  id             Int       @id @default(autoincrement())
+  idempotencyKey String    @unique
+  channelOrderNo String    @unique
+  productCode    String
+  readyAt        DateTime
+  processedAt    DateTime?
+
+  @@index([processedAt, readyAt])
+}
+
+// Verified callbacks awaiting a matching purchase unit.
+model PurchaseProviderEvent {
+  id              String   @id
+  idempotencyKey  String
+  channelOrderNo  String?
+  providerOrderNo String?
+  code            String
+  message         String?
+  iccid           String?
+  lpaPayload      String?
+  receivedAt      DateTime @default(now())
+
+  @@index([idempotencyKey, receivedAt])
+}

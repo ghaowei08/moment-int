@@ -1,0 +1,2 @@
+# Preserve the validated Prisma migration bytes across platforms.
+/backend/prisma/migrations/**/migration.sql -text

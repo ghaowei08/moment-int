@@ -1,0 +1,2 @@
+# The backend libraries are authored in TypeScript.
+/backend/libs/**/*.js

@@ -1,0 +1,45 @@
+{
+  "name": "moment-int-esim",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "nest build",
+    "start": "nest start",
+    "start:dev": "nest start --watch",
+    "start:prod": "node dist/index.js",
+    "build:tools": "tsc -p tsconfig.tools.json",
+    "pretest": "npm run --silent build:tools",
+    "test": "node --test dist-tools/test/catalogue.test.js dist-tools/test/orders.e2e.test.js dist-tools/test/pricing.e2e.test.js",
+    "precatalogue:report": "npm run --silent build:tools",
+    "catalogue:report": "node dist-tools/scripts/catalogue-report.js",
+    "postinstall": "prisma generate",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "predb:seed": "npm run --silent build:tools",
+    "db:seed": "node --env-file-if-exists=.env dist-tools/prisma/seed.js",
+    "predemo:website": "npm run --silent build:tools",
+    "demo:website": "node --test --test-name-pattern=\"migrates and seeds|website buys\" dist-tools/test/orders.e2e.test.js",
+    "predemo:marketplaces": "npm run --silent build:tools",
+    "demo:marketplaces": "node --test --test-name-pattern=\"marketplace\" dist-tools/test/orders.e2e.test.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/jwt": "^11.0.2",
+    "@nestjs/platform-express": "^11.0.0",
+    "@nestjs/swagger": "^11.4.8",
+    "@prisma/client": "6.19.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^11.0.0",
+    "@types/node": "^22.0.0",
+    "prisma": "6.19.3",
+    "ts-loader": "^9.6.2",
+    "typescript": "~5.9.3"
+  }
+}

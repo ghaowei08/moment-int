@@ -1,0 +1,5 @@
+ALTER TABLE "EsimUnit" ADD COLUMN "usageState" TEXT NOT NULL DEFAULT 'UNKNOWN';
+ALTER TABLE "EsimUnit" ADD COLUMN "usageObservedAt" DATETIME;
+
+ALTER TABLE "RefundUnit" ADD COLUMN "usageStateAtRequest" TEXT NOT NULL DEFAULT 'UNKNOWN';
+ALTER TABLE "RefundUnit" ADD COLUMN "usageObservedAtRequest" DATETIME;
