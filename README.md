@@ -4,7 +4,7 @@ A TypeScript application for selling travel eSIMs on a website, Shopee MY, and L
 
 ## Stack and architecture
 
-- **NestJS and TypeScript** provide module boundaries and dependency injection for the order, purchase, refund, pricing, and settlement flows. Channel managers translate their own payloads into shared order and refund shapes. Controllers expose the common APIs. Swagger provides runnable request examples.
+- **NestJS and TypeScript** provide module boundaries and dependency injection for the order, purchase, refund, pricing, and settlement flows. Channel managers translate their own payloads into shared order and refund shapes. Controllers expose the common APIs.
 - **Prisma and SQLite** provide typed access, migrations, transactions, and unique constraints. SQLite lets a reviewer reproduce the demo with a local file. Order intake commits the order, items, and eSIM units together before the background worker submits purchases.
 - **React, Vite, React Router, and Material UI** provide the public catalogue and admin report. Pages consume context hooks, and the API layer handles requests and JWT renewal.
 - **Nest CLI and webpack** compile the backend from [`src/index.ts`](backend/src/index.ts) into one `backend/dist/index.js`. The runtime uses installed dependencies and the generated Prisma Client.
@@ -25,7 +25,7 @@ npm run db:seed
 npm start
 ```
 
-`npm ci` generates Prisma Client. The Node command ensures the default SQLite file exists before migration and preserves any existing contents. This avoids a schema engine error observed when Prisma creates the file on Windows. The first seed writes **570 products, 56 listings, and 1,710 variations**. The second seed inserts **zero** products, listings, or variations and preserves the IDs. Open [Swagger UI](http://127.0.0.1:3000/docs) for the API demo. Use `WEBSITE_CHECKOUT_TOKEN` for trusted checkout and marketplace fixtures, the JWT returned by `/auth/login` for administrative API calls (Swagger fills authorization automatically after login), and the order's buyer token for website order access. The optional `WEBBOOK_PROVIDER_SECRET` enables signed supplier callbacks.
+`npm ci` generates Prisma Client. The Node command ensures the default SQLite file exists before migration and preserves any existing contents. This avoids a schema engine error observed when Prisma creates the file on Windows. The first seed writes **570 products, 56 listings, and 1,710 variations**. The second seed inserts **zero** products, listings, or variations and preserves the IDs. Use `WEBSITE_CHECKOUT_TOKEN` for trusted checkout and marketplace fixtures, the JWT returned by `/auth/login` for administrative API calls, and the order's buyer token for website order access. The optional `WEBBOOK_PROVIDER_SECRET` enables signed supplier callbacks.
 
 In a second terminal at the repository root, start the UI.
 

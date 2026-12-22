@@ -20,14 +20,6 @@ The Nest CLI starts from `src/index.ts`. `npm start` runs `nest start`, and `npm
 - Shared guards, decorators and polling code live in `libs/guard/`, `libs/decorator/` and `libs/polling/` at the backend root.
 - The entry points for seeding, reporting and end-to-end testing are `prisma/seed.ts`, `scripts/catalogue-report.ts` and `test/orders.e2e.test.ts`.
 
-## Swagger API documentation
-
-Start the backend with `npm start` and open [Swagger UI](http://127.0.0.1:3000/docs). The [OpenAPI JSON](http://127.0.0.1:3000/docs-json) can be imported into Postman.
-
-In Swagger UI, select **Authorize** and enter the value from `WEBSITE_CHECKOUT_TOKEN` under `checkout-token`. For website order reads and refund requests, enter the order's `buyerToken` under `buyer-token`.
-
-Seed the database before trying the sample orders. For marketplace requests, choose the Shopee or Lazada example matching the `channel` path parameter. Use the internal IDs returned by the API for order lookup and website refunds.
-
 ## Catalogue grouping report
 
 Run with Node.js 22 or later:
@@ -102,7 +94,7 @@ Signed profile events (`eventType = 4`) record installation, and signed order-st
 
 ## Record a supplier refund
 
-Call `POST /auth/login` with `{"username":"admin","password":"password"}`. Swagger automatically saves the returned access and refresh tokens in its global authorization state. Protected admin endpoints then send the access token; refresh and logout send the refresh token. Successful refresh updates both tokens, and logout clears them. Reloading the page requires signing in again. After the supplier confirms the credit, use `PATCH /refunds/:refundId/provider-credit` with the internal refund ID returned by the Website, Shopee or Lazada refund endpoint. Send `{"providerCreditUsd":"1.25"}` to record USD 1.25, or `{"providerCreditUsd":"0.00"}` when the supplier confirms zero. An unrecorded credit is stored as `null`.
+Call `POST /auth/login` with `{"username":"admin","password":"password"}`. Send the returned access token as a bearer credential for protected admin endpoints. Use the refresh token as the bearer credential for `POST /auth/refresh` and `POST /auth/logout`. A successful refresh returns both replacement tokens. After the supplier confirms the credit, use `PATCH /refunds/:refundId/provider-credit` with the internal refund ID returned by the Website, Shopee or Lazada refund endpoint. Send `{"providerCreditUsd":"1.25"}` to record USD 1.25, or `{"providerCreditUsd":"0.00"}` when the supplier confirms zero. An unrecorded credit is stored as `null`.
 
 `@RequirePermission` applies `PermissionGuard` and declares `refund:record-provider-credit` for this endpoint. A valid admin login JWT grants this permission. An invalid credential returns `401`. An authenticated caller without the required permission receives `403`.
 
@@ -131,7 +123,7 @@ References for the fixture fields are the [Shopee order detail reference mirror]
 
 ## Order settlement
 
-Use `GET /settlements/:orderId` to read the settlement and `PUT /settlements/:orderId` to submit evidence. Use the internal order ID and an admin login JWT, which grants `settlement:manage`. Submit MYR only. Swagger has one example per channel. Each PUT is a full snapshot with an increasing `revision`. Replaying the same revision and evidence returns the current view. A stale revision or changed evidence under the same revision returns `409`.
+Use `GET /settlements/:orderId` to read the settlement and `PUT /settlements/:orderId` to submit evidence. Use the internal order ID and an admin login JWT, which grants `settlement:manage`. Submit MYR only. Each PUT is a full snapshot with an increasing `revision`. Replaying the same revision and evidence returns the current view. A stale revision or changed evidence under the same revision returns `409`.
 
 | Channel | Evidence and net revenue |
 | --- | --- |

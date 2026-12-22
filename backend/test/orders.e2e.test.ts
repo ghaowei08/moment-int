@@ -1,5 +1,4 @@
 import "reflect-metadata";
-import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -25,11 +24,10 @@ import type { ProfitView } from "../src/interface/profit.interface";
 import type { PurchaseProviderOrder } from "../src/interface/purchase.interface";
 import type { ReportProfitView } from "../src/interface/report.interface";
 import type { SettlementView } from "../src/interface/settlement.interface";
-import { setupSwagger } from "../src/openapi/swagger";
-import { demoProductCode } from "../src/openapi/api.schemas";
 import { seedCatalogue } from "../prisma/seed";
 import type { ListingReadService } from "../src/listing/listing-read.service";
 
+const demoProductCode = "A-0021-ES-AU-T-ab2-30D/60D-20GB";
 const projectRoot = resolve(__dirname, "../..");
 const tempDirectory = mkdtempSync(join(tmpdir(), "moment-esim-"));
 const databasePath = join(tempDirectory, "website.db");
@@ -239,22 +237,7 @@ function marketplaceRefundFixture(
 test("website buys three eSIMs once and refunds just the selected unit", async t => {
   const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
   t.after(() => app.close());
-  setupSwagger(app);
   await app.listen(0, "127.0.0.1");
-  const document = await request<{ paths: Record<string, unknown> }>(app, "/docs-json", checkoutToken, 200);
-  assert.ok(document.paths["/orders/{channel}"]);
-  assert.ok(document.paths["/orders/{channel}/refunds"]);
-  assert.ok(document.paths["/orders/{channel}/polling"]);
-  assert.ok(document.paths["/listing-details/{id}/price"]);
-  assert.ok(document.paths["/refunds/{refundId}/provider-credit"]);
-  assert.ok(document.paths["/purchases/provider-webhook"]);
-  assert.ok(document.paths["/settlements/{orderId}"]);
-  assert.ok(document.paths["/profits/{orderId}"]);
-  assert.ok(document.paths["/listings"]);
-  assert.ok(document.paths["/listings/{listingId}"]);
-  assert.ok(!Object.keys(document.paths).some(path => /^\/admin(?:\/|$)/.test(path)));
-  assert.ok(Object.keys(document.paths).every(path =>
-    !path.startsWith("/website/orders") && !path.startsWith("/mock/marketplaces")));
 
   const catalogOrigin = (await app.getUrl()) + "/listings";
   const plans = await fetch(`${catalogOrigin}/plans?country=CN&type=DAILY_PACK&allowance=1GB_PER_DAY&days=5`);
@@ -687,24 +670,10 @@ for (const [slug, channel] of [["shopee", "SHOPEE_MY"], ["lazada", "LAZADA_MY"]]
 
 test("rotating admin Bearer tokens protect and reconcile the daily report", async t => {
   const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
-  setupSwagger(app);
   t.after(() => app.close());
   await app.listen(0, "127.0.0.1");
   const origin = await app.getUrl();
   const reportUrl = origin + "/reports/profit?from=2026-12-21&to=2026-12-21";
-  const swaggerAuth = new Map<string, string>();
-  let intercept!: (response: { url: string; status: number; obj?: unknown }) => unknown;
-  const bundle = Object.assign((options: { responseInterceptor: typeof intercept }) => {
-    intercept = options.responseInterceptor;
-    return {
-      preauthorizeApiKey: (name: string, value: string) => swaggerAuth.set(name, value),
-      authActions: { logout: (names: string[]) => names.forEach(name => swaggerAuth.delete(name)) },
-    };
-  }, { presets: { apis: {} }, plugins: { DownloadUrl: {} } });
-  const browser = { location: { search: "", origin }, onload: () => {} };
-  const initScript = await (await fetch(origin + "/docs/swagger-ui-init.js")).text();
-  runInNewContext(initScript, { window: browser, URL, SwaggerUIBundle: bundle, SwaggerUIStandalonePreset: {} });
-  browser.onload();
   const login = (password: string) => fetch(origin + "/auth/login", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username: "admin", password }),
@@ -720,13 +689,7 @@ test("rotating admin Bearer tokens protect and reconcile the daily report", asyn
   assert.equal(signedIn.status, 200);
   assert.equal(signedIn.headers.get("set-cookie"), null);
   const issued = await signedIn.json() as AuthTokens;
-  intercept({ url: origin + "/auth/login", status: 200, obj: issued });
-  assert.equal(swaggerAuth.get("admin-token"), issued.token);
-  assert.equal(swaggerAuth.get("refresh-token"), issued.refreshToken);
-  assert.equal((await fetch(reportUrl, bearer(swaggerAuth.get("admin-token")!))).status, 200);
-  intercept({ url: origin + "/auth/login", status: 401, obj: { token: "invalid", refreshToken: "invalid" } });
-  intercept({ url: "https://other.invalid/auth/login", status: 200, obj: { token: "invalid", refreshToken: "invalid" } });
-  assert.equal(swaggerAuth.get("admin-token"), issued.token);
+  assert.equal((await fetch(reportUrl, bearer(issued.token))).status, 200);
   assert.equal(issued.token.split(".").length, 3);
   const accessLifetimeMs = Date.parse(issued.expiresAt) - Date.now();
   assert.ok(accessLifetimeMs > 3_590_000 && accessLifetimeMs <= 3_600_000);
@@ -741,9 +704,6 @@ test("rotating admin Bearer tokens protect and reconcile the daily report", asyn
   const renewed = await refresh(issued.refreshToken);
   assert.equal(renewed.status, 200);
   const tokens = await renewed.json() as AuthTokens;
-  intercept({ url: origin + "/auth/refresh", status: 200, obj: tokens });
-  assert.equal(swaggerAuth.get("admin-token"), tokens.token);
-  assert.equal(swaggerAuth.get("refresh-token"), tokens.refreshToken);
   assert.notEqual(tokens.token, issued.token);
   assert.notEqual(tokens.refreshToken, issued.refreshToken);
   assert.ok(Date.parse(tokens.expiresAt) >= Date.parse(issued.expiresAt));
@@ -782,8 +742,6 @@ test("rotating admin Bearer tokens protect and reconcile the daily report", asyn
   }
 
   assert.equal((await fetch(origin + "/auth/logout", { ...bearer(tokens.refreshToken), method: "POST" })).status, 204);
-  intercept({ url: origin + "/auth/logout", status: 204 });
-  assert.equal(swaggerAuth.size, 0);
   assert.equal((await fetch(reportUrl, auth)).status, 401);
   assert.equal((await fetch(origin + "/auth/session", auth)).status, 401);
   assert.equal((await refresh(tokens.refreshToken)).status, 401);

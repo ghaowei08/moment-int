@@ -30,7 +30,6 @@
     "@nestjs/core": "^11.0.0",
     "@nestjs/jwt": "^11.0.2",
     "@nestjs/platform-express": "^11.0.0",
-    "@nestjs/swagger": "^11.4.8",
     "@prisma/client": "6.19.3",
     "prisma": "6.19.3",
     "reflect-metadata": "^0.2.2",
