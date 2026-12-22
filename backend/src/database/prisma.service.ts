@@ -4,6 +4,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnApplicationShutdown {
+  constructor() {
+    // Integration tests use an isolated database; normal runs use prisma/dev.db.
+    super(process.env.NODE_ENV === "test" && process.env.TEST_DATABASE_URL
+      ? { datasourceUrl: process.env.TEST_DATABASE_URL }
+      : {});
+  }
+
   async onModuleInit(): Promise<void> {
     await this.$connect();
   }

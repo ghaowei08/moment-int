@@ -2,7 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, readdirSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { after, before, test } from "node:test";
@@ -51,13 +51,18 @@ function catalogueIds() {
 
 before(async () => {
   writeFileSync(databasePath, "", { flag: "wx" });
-  process.env.DATABASE_URL = databaseUrl;
+  process.env.NODE_ENV = "test";
+  process.env.TEST_DATABASE_URL = databaseUrl;
+  const schemaPath = join(tempDirectory, "schema.prisma");
+  writeFileSync(schemaPath, readFileSync(join(projectRoot, "prisma/schema.prisma"), "utf8")
+    .replace('"file:./dev.db"', JSON.stringify(databaseUrl)));
+  cpSync(join(projectRoot, "prisma/migrations"), join(tempDirectory, "migrations"), { recursive: true });
   process.env.WEBSITE_CHECKOUT_TOKEN = checkoutToken;
   process.env.ADMIN_API_TOKEN = adminToken;
   process.env.NODE_ENV = "test";
   delete process.env.ADMIN_BOOTSTRAP_PASSWORD;
   process.env.ESIM_PROVIDER_WEBHOOK_SECRET = providerSecret;
-  execFileSync(process.execPath, [join(projectRoot, "node_modules/prisma/build/index.js"), "migrate", "deploy"], {
+  execFileSync(process.execPath, [join(projectRoot, "node_modules/prisma/build/index.js"), "migrate", "deploy", "--schema", schemaPath], {
     cwd: projectRoot, env: process.env, stdio: "pipe",
   });
   const input = await new ProductService().load();
@@ -69,6 +74,7 @@ before(async () => {
 
 after(async () => {
   await prisma.$disconnect();
+  rmSync(join(tempDirectory, "migrations"), { recursive: true, force: true });
   for (const file of readdirSync(tempDirectory)) unlinkSync(join(tempDirectory, file));
   rmdirSync(tempDirectory);
 });

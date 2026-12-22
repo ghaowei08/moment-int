@@ -73,7 +73,7 @@ npm run db:seed
 npm run demo:website
 ```
 
-The local SQLite file defaults to `prisma/dev.db`. The Node command creates an empty file if it is absent and preserves any existing contents. If you change `DATABASE_URL`, prepare the file at that location. The first seed on an empty database writes 570 provider products, 56 listings and 1,710 variations. A second seed inserts zero records and keeps existing IDs and prices. External marketplace listings are stored as drafts. The website listing prices are available for checkout after seeding. A seed that encounters an existing SKU in a different listing stops for review.
+The local SQLite file is fixed at `backend/prisma/dev.db` in the Prisma schema; no `DATABASE_URL` configuration is needed. The Node command creates an empty file if it is absent and preserves any existing contents. The first seed on an empty database writes 570 provider products, 56 listings and 1,710 variations. A second seed inserts zero records and keeps existing IDs and prices. External marketplace listings are stored as drafts. The website listing prices are available for checkout after seeding. A seed that encounters an existing SKU in a different listing stops for review.
 
 `npm run demo:website` starts an HTTP server on a temporary port against a fresh temporary SQLite database. It applies the migrations, seeds twice, places a website order for three eSIMs, waits for mock issuance, and refunds one. It also replays the checkout, refund and mock provider result to verify idempotency.
 
