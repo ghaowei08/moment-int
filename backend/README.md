@@ -46,6 +46,8 @@ Set `ESIM_MARKUP_MULTIPLIER` or `ESIM_USD_TO_MYR_RATE` to preview alternative pr
 
 `GET /listings/:listingId` is public and returns the data allowance labels and confirmed MYR price of each sellable variation. Missing, unpublished and marketplace listings return `404`. Each variation represents one available allowance and validity combination.
 
+The website cards use `GET /listings/plans?country=CN&type=DAILY_PACK&allowance=1GB_PER_DAY&days=5`. Each filter is optional. The endpoint returns exact MYR prices for individual website variations, filter options, and pagination (`page`, `pageSize`).
+
 
 ## Listing detail price overrides
 

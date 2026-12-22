@@ -155,7 +155,7 @@ export class ListingService {
             }
             seenCodes.add(code);
           }
-          listings.push(this.toListing(band));
+          listings.push(this.toListing(band, channel, bands.length > 1));
         }
       }
 
@@ -169,16 +169,31 @@ export class ListingService {
     return { pricing, providerSkuCount: products.length, channels: reportChannels };
   }
 
-  private toListing(rows: ListingDetailPricedProduct[]): ListingGroup {
+  private toListing(rows: ListingDetailPricedProduct[], channel: Channel, isSplit: boolean): ListingGroup {
     const { destination, destinationKey, type } = rows[0];
     const { min, max } = priceRange(rows);
     const ordered = [...rows].sort((a, b) => compareAllowances(a.allowance, b.allowance) || a.days - b.days);
+    const allowances = allowanceOptions(rows).map(({ key, label }) => ({ key, label }));
+    const days = daysOf(rows);
+    const plan = type === "DAILY_PACK" ? "Daily Pass" : "Data Plan";
+    const titleParts = [`${destination} ${plan}`];
+    if (isSplit) {
+      if (channel === "SHOPEE_MY") {
+        titleParts.push(allowances.map(option => option.label).join(" / "));
+      }
+      const firstDay = days[0];
+      const lastDay = days[days.length - 1];
+      titleParts.push(firstDay === lastDay
+        ? `${firstDay} ${firstDay === 1 ? "day" : "days"}`
+        : `${firstDay}–${lastDay} days`);
+    }
     return {
+      title: titleParts.join(" · "),
       destinationKey,
       destination,
       type,
-      allowanceOptions: allowanceOptions(rows).map(({ key, label }) => ({ key, label })),
-      dayOptions: daysOf(rows),
+      allowanceOptions: allowances,
+      dayOptions: days,
       skuCount: rows.length,
       priceMyr: {
         min: formatDecimalUnits(min, 2),

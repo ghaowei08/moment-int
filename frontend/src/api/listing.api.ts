@@ -15,9 +15,8 @@ async function requestListings<T>(path: string, signal: AbortSignal): Promise<T>
   return response.json();
 }
 
-export function readListings(page: number, pageSize: number, signal: AbortSignal): Promise<ListingPageData> {
-  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
-  return requestListings(`/api/listings?${query}`, signal);
+export function readListings(query: string, signal: AbortSignal): Promise<ListingPageData> {
+  return requestListings(`/api/listings/plans?${query}`, signal);
 }
 
 export function readListingDetail(listingId: string, signal: AbortSignal): Promise<ListingDetailData> {

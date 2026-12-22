@@ -61,7 +61,7 @@ Each destination and plan type starts as one group. Hong Kong and Macau share a 
 | Shopee MY | Keep unlimited separate, try contiguous allowance groups, and split on consecutive available durations before exceeding 50 SKUs or a 7× price ratio. Pick the fewest listings, then the fewest allowance groups, with a deterministic tie break. | 35 | 570 | 48 | 6.8963× |
 | Lazada MY | Keep the allowance options together and split along consecutive available durations to stay within 60 SKUs. | 11 | 570 | 60 | No limit |
 
-The supplied data requires no dropped SKUs. The base price is `USD cost × 1.5 × 4.00`, rounded to MYR cents. Each channel SKU supports a price override. For Shopee, the candidate override is checked against the minimum and maximum prices of the whole listing. The full report includes all listing options, prices, and provider SKU mappings. Generate it from `backend/`.
+The supplied data requires no dropped SKUs. Marketplace titles use the destination and plan type, such as `China Daily Pass`. Split listings add a day range, and Shopee also lists the included data allowances. Each listing offers the available data allowance and day combinations as variations. The base price is `USD cost × 1.5 × 4.00`, rounded to MYR cents. Each channel SKU supports a price override. For Shopee, the candidate override is checked against the minimum and maximum prices of the whole listing. The full report includes titles, options, prices, and provider SKU mappings. Generate it from `backend/`.
 
 ```sh
 npm run --silent catalogue:report > catalogue-report.json

@@ -27,6 +27,7 @@ test("groups the full fixture without losing or inventing variations", () => {
   for (const channel of report.channels) {
     const codes = channel.listings.flatMap(listing => listing.variations.map(v => v.productCode));
     assert.deepEqual(codes.slice().sort(), [...byCode.keys()].sort());
+    assert.equal(new Set(channel.listings.map(listing => listing.title)).size, channel.listingCount);
 
     for (const listing of channel.listings) {
       assert.equal(listing.skuCount, listing.variations.length);
@@ -62,6 +63,7 @@ test("preserves Hong Kong and Macau's finite 100GB daily allowance", () => {
   const lazada = report.channels.find(c => c.channel === "LAZADA_MY")!;
   const listings = lazada.listings.filter(l => l.destinationKey === "HK+MO" && l.type === "DAILY_PACK");
   assert.deepEqual(listings.map(l => l.skuCount), [60, 60]);
+  assert.ok(listings.every(listing => listing.title.startsWith("Hong Kong & Macau Daily Pass · ")));
   for (const listing of listings) {
     assert.deepEqual(listing.allowanceOptions.map(o => o.key), [
       "1GB_PER_DAY", "2GB_PER_DAY", "3GB_PER_DAY", "100GB_PER_DAY",

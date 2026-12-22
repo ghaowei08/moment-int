@@ -1,9 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useMatch, useSearchParams } from "react-router-dom";
 import { readListings } from "../api/listing.api";
-import type { ListingContextValue, ListingLoadResult } from "../interface/listing.interface";
+import { planFilterKeys, plansPerPage, type ListingContextValue, type ListingLoadResult, type PlanFilterOptions } from "../interface/listing.interface";
 
-const pageSize = 6;
 const ListingContext = createContext<ListingContextValue | null>(null);
 
 function listingPage(value: string | null): number {
@@ -25,16 +24,26 @@ export function ListingProvider({ children }: { children: ReactNode }) {
   const page = listingPage(searchParams.get("page"));
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<ListingLoadResult | null>(null);
-  const requestKey = `${page}:${attempt}`;
+  const [options, setOptions] = useState<PlanFilterOptions>();
+  const query = new URLSearchParams({ page: String(page), pageSize: String(plansPerPage) });
+  for (const key of planFilterKeys) {
+    const value = searchParams.get(key);
+    if (value) query.set(key, value);
+  }
+  const queryString = query.toString();
+  const requestKey = `${queryString}:${attempt}`;
   const current = result?.key === requestKey ? result : null;
   const data = current?.data ?? null;
 
   useEffect(() => {
     if (!inCatalog) return;
     const controller = new AbortController();
-    void readListings(page, pageSize, controller.signal).then(
+    void readListings(queryString, controller.signal).then(
       response => {
-        if (!controller.signal.aborted) setResult({ key: requestKey, data: response, error: null });
+        if (!controller.signal.aborted) {
+          setResult({ key: requestKey, data: response, error: null });
+          setOptions(response.options);
+        }
       },
       (error: unknown) => {
         if (!controller.signal.aborted) {
@@ -46,7 +55,7 @@ export function ListingProvider({ children }: { children: ReactNode }) {
       },
     );
     return () => controller.abort();
-  }, [inCatalog, page, requestKey]);
+  }, [inCatalog, queryString, requestKey]);
 
   useEffect(() => {
     if (!inCatalog) return;
@@ -59,6 +68,19 @@ export function ListingProvider({ children }: { children: ReactNode }) {
       data,
       error: current?.error ?? null,
       loading: inCatalog && current === null,
+      options,
+      search: searchParams.toString(),
+      selectFilter: (key, value) => {
+        const next = queryForPage(searchParams, 1);
+        for (const dependent of planFilterKeys.slice(planFilterKeys.indexOf(key))) next.delete(dependent);
+        if (value) next.set(key, value);
+        setSearchParams(next);
+      },
+      clearFilters: () => {
+        const next = queryForPage(searchParams, 1);
+        for (const key of planFilterKeys) next.delete(key);
+        setSearchParams(next);
+      },
       selectPage: next => setSearchParams(queryForPage(searchParams, next)),
       retry: () => setAttempt(previous => previous + 1),
     }}>

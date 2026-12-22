@@ -1,58 +1,75 @@
-import { Alert, Box, Button, Container, Pagination, Skeleton, Stack, Typography } from "@mui/material";
+import { Alert, Box, Button, Container, Pagination, Skeleton, Stack, TextField, Typography } from "@mui/material";
 import { ListingCard } from "../component/ListingCard";
 import { useListings } from "../context/ListingContext";
+import { plansPerPage, type PlanFilterKey } from "../interface/listing.interface";
+
+const itemGrid = {
+  display: "grid",
+  gap: 2,
+  gridTemplateColumns: { xs: "1fr", sm: "repeat(2, minmax(0, 1fr))", md: "repeat(3, minmax(0, 1fr))" },
+};
 
 export function ListingPage() {
-  const { data, error, loading, selectPage, retry } = useListings();
-  const first = data ? (data.page - 1) * data.pageSize + 1 : 0;
-  const last = data ? first + data.items.length - 1 : 0;
-  const itemGrid = { display: "grid", gap: 2.25, gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", md: "repeat(3, 1fr)" } };
+  const { data, error, loading, options, search, selectFilter, clearFilters, selectPage, retry } = useListings();
+  const params = new URLSearchParams(search);
+  const filters: { key: PlanFilterKey; label: string; choices: { key: string; label: string }[] }[] = [
+    { key: "country", label: "Country", choices: options?.countries ?? [] },
+    { key: "type", label: "Type", choices: options?.types.map(type => ({
+      key: type, label: type === "DAILY_PACK" ? "Daily Pass" : "Data Plan",
+    })) ?? [] },
+    { key: "allowance", label: "Data Allowance", choices: options?.allowances ?? [] },
+    { key: "days", label: "Days", choices: options?.days.map(days => ({
+      key: String(days), label: `${days} ${days === 1 ? "day" : "days"}`,
+    })) ?? [] },
+  ];
 
   return (
-    <>
-      <Box sx={{ bgcolor: "#123638", color: "#fff", backgroundImage: "linear-gradient(115deg, #123638 8%, #085b54 100%)" }}>
-        <Container maxWidth="lg" sx={{ py: { xs: 5, md: 7 } }}>
-          <Typography component="h1" sx={{ fontWeight: 760, fontSize: { xs: 35, md: 52 }, lineHeight: 1.08, letterSpacing: "-0.045em" }}>
-            eSIM plans by destination
-          </Typography>
-          <Typography sx={{ color: "#d7eeeb", mt: 1.5, fontSize: { xs: 15, md: 17 } }}>
-            Browse daily passes and fixed-data plans for your next trip.
-          </Typography>
-        </Container>
-      </Box>
-
-      <Container maxWidth="lg" sx={{ pt: 3.25, pb: 4.5 }}>
+    <Container maxWidth="lg" sx={{ py: { xs: 2, md: 3 } }}>
+      <Stack spacing={2.25}>
+        <Box role="group" aria-label="Filter plans" sx={{
+          display: "grid", gap: 1.5, gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: "repeat(4, minmax(0, 1fr))" },
+        }}>
+          {filters.map(({ key, label, choices }) => {
+            const value = params.get(key) ?? "";
+            return (
+              <TextField key={key} id={`plan-filter-${key}`} select size="small" label={label} value={value}
+                disabled={!options || loading}
+                slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+                onChange={event => selectFilter(key, event.target.value)}
+                sx={{ bgcolor: "background.paper" }}>
+                <option value="">Any</option>
+                {value && !choices.some(choice => choice.key === value) && <option value={value}>{value}</option>}
+                {choices.map(choice => <option key={choice.key} value={choice.key}>{choice.label}</option>)}
+              </TextField>
+            );
+          })}
+        </Box>
         {error && <Alert severity="error" action={<Button onClick={retry} color="inherit" size="small">Retry</Button>}>{error}</Alert>}
         {loading && (
           <>
-            <Typography role="status" variant="body2" color="text.secondary" sx={{ mb: 2 }}>Loading plans…</Typography>
+            <Typography role="status" variant="body2" color="text.secondary">Loading plans…</Typography>
             <Box sx={itemGrid} aria-hidden>
-              {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} variant="rounded" height={182} />)}
+              {Array.from({ length: plansPerPage }, (_, index) => <Skeleton key={index} variant="rounded" height={94} />)}
             </Box>
           </>
         )}
-        {data && data.total === 0 && <Alert severity="info">No plans are available at the moment.</Alert>}
+        {data?.total === 0 && (
+          <Alert severity="info" action={<Button onClick={clearFilters} color="inherit" size="small">Clear filters</Button>}>
+            No plans match these filters.
+          </Alert>
+        )}
         {data && data.total > 0 && (
-          <Stack spacing={2.25}>
-            <Typography variant="body2" role="status" color="text.secondary">
-              Showing {first}–{last} of {data.total} plans
-            </Typography>
+          <>
             <Box sx={itemGrid}>
-              {data.items.map(listing => <ListingCard key={listing.id} listing={listing} catalogPage={data.page} />)}
+              {data.items.map(plan => <ListingCard key={plan.id} plan={plan} catalogSearch={search} />)}
             </Box>
             {data.pageCount > 1 && (
-              <Pagination
-                aria-label="Catalog pages"
-                page={data.page}
-                count={data.pageCount}
-                color="primary"
-                onChange={(_, page) => selectPage(page)}
-                sx={{ alignSelf: "center", pt: 0.75 }}
-              />
+              <Pagination aria-label="Catalog pages" page={data.page} count={data.pageCount}
+                color="primary" onChange={(_, page) => selectPage(page)} sx={{ alignSelf: "center" }} />
             )}
-          </Stack>
+          </>
         )}
-      </Container>
-    </>
+      </Stack>
+    </Container>
   );
 }

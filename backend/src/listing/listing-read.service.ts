@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, ProductType } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
 import type { ListingPublicDetail, ListingPublicPage } from "../interface/listing.interface";
 import { productAllowanceFromKey, productDestinationNames } from "../product/product.service";
@@ -19,6 +19,78 @@ const publishedWebsite: Prisma.ListingWhereInput = {
 @Injectable()
 export class ListingReadService {
   constructor(private readonly prisma: PrismaService) {}
+
+  listPlans(requestedPage: number, pageSize: number, filters: {
+    country?: string; type?: ProductType; allowance?: string; days?: number;
+  }) {
+    const websitePlans: Prisma.ListingDetailWhereInput = {
+      ...sellable,
+      channel: "WEBSITE",
+      listing: { channel: "WEBSITE", state: "PUBLISHED" },
+    };
+    const where: Prisma.ListingDetailWhereInput = {
+      ...websitePlans,
+      listing: { channel: "WEBSITE", state: "PUBLISHED", destinationKey: filters.country, productType: filters.type },
+      allowanceKey: filters.allowance,
+      usageDays: filters.days,
+    };
+    return this.prisma.withTransaction(async tx => {
+      const variants = await tx.listingDetail.findMany({
+        where,
+        select: {
+          id: true, listingId: true, allowanceKey: true, usageDays: true, confirmedPriceMyr: true,
+          listing: { select: { destinationKey: true, productType: true } },
+        },
+      });
+      const options = await tx.listingDetail.findMany({
+        where: websitePlans,
+        distinct: ["listingId", "allowanceKey", "usageDays"],
+        select: { allowanceKey: true, usageDays: true, listing: { select: { destinationKey: true, productType: true } } },
+      });
+      const destinationName = (key: string) => productDestinationNames[key] ?? key;
+      const sorted = variants.map(variant => ({
+        ...variant,
+        destination: destinationName(variant.listing.destinationKey),
+        allowance: productAllowanceFromKey(variant.allowanceKey),
+      })).sort((a, b) =>
+        a.destination.localeCompare(b.destination) ||
+        a.listing.productType.localeCompare(b.listing.productType) ||
+        a.usageDays - b.usageDays ||
+        a.allowance.sortAmount - b.allowance.sortAmount ||
+        a.allowance.label.localeCompare(b.allowance.label) ||
+        a.id.localeCompare(b.id),
+      );
+      const total = sorted.length;
+      const pageCount = Math.ceil(total / pageSize);
+      const page = Math.min(requestedPage, Math.max(1, pageCount));
+      const inCountry = options.filter(option => !filters.country || option.listing.destinationKey === filters.country);
+      const inType = inCountry.filter(option => !filters.type || option.listing.productType === filters.type);
+      const inAllowance = inType.filter(option => !filters.allowance || option.allowanceKey === filters.allowance);
+      const allowances = [...new Set(inType.map(option => option.allowanceKey))]
+        .map(key => productAllowanceFromKey(key)).sort((a, b) => a.sortAmount - b.sortAmount || a.label.localeCompare(b.label));
+
+      return {
+        items: sorted.slice((page - 1) * pageSize, page * pageSize).map(variant => ({
+          id: variant.id,
+          listingId: variant.listingId,
+          destination: variant.destination,
+          productType: variant.listing.productType,
+          allowanceKey: variant.allowanceKey,
+          allowanceLabel: variant.allowance.label,
+          days: variant.usageDays,
+          priceMyr: variant.confirmedPriceMyr!.toFixed(2),
+        })),
+        options: {
+          countries: [...new Set(options.map(option => option.listing.destinationKey))].sort()
+            .map(key => ({ key, label: destinationName(key) })),
+          types: [...new Set(inCountry.map(option => option.listing.productType))].sort(),
+          allowances: allowances.map(({ key, label }) => ({ key, label })),
+          days: [...new Set(inAllowance.map(option => option.usageDays))].sort((a, b) => a - b),
+        },
+        page, pageSize, pageCount, total,
+      };
+    });
+  }
 
   listPublic(requestedPage: number, pageSize: number): Promise<ListingPublicPage> {
     return this.prisma.withTransaction(async tx => {

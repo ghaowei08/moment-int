@@ -1,15 +1,15 @@
 import { Alert, Box, Button, Card, Container, Skeleton, Stack, Typography } from "@mui/material";
 import { Link, useLocation } from "react-router-dom";
 import { useListingDetail } from "../context/ListingDetailContext";
+import { listingName } from "../helper/listing-name";
 import { formatMyr } from "../helper/money";
 
 export function ListingDetailPage() {
   const { data, error, notFound, loading, days, availableDays, selectedAllowance, selectedDays,
     selectedVariation, selectAllowance, selectDays, retry } = useListingDetail();
   const location = useLocation();
-  const previousPage: unknown = location.state?.catalogPage;
-  const catalogPath = typeof previousPage === "number" && Number.isSafeInteger(previousPage) && previousPage > 1
-    ? `/listings?page=${previousPage}` : "/listings";
+  const catalogSearch: unknown = location.state?.catalogSearch;
+  const catalogPath = typeof catalogSearch === "string" && catalogSearch ? `/listings?${catalogSearch}` : "/listings";
   const allowanceLabel = data?.allowanceOptions.find(option => option.key === selectedAllowance)?.label;
 
   return (
@@ -26,11 +26,8 @@ export function ListingDetailPage() {
         <Stack spacing={3}>
           <Box sx={{ p: { xs: 3, md: 4 }, color: "#fff", bgcolor: "#123638",
             backgroundImage: "linear-gradient(115deg, #123638 8%, #085b54 100%)", borderRadius: 2 }}>
-            <Typography variant="body2" sx={{ color: "#d7eeeb", fontWeight: 650, mb: 0.5 }}>
-              {data.productType === "DAILY_PACK" ? "Daily pass" : "Data plan"}
-            </Typography>
             <Typography component="h1" sx={{ fontSize: { xs: 32, md: 44 }, fontWeight: 760, lineHeight: 1.15, letterSpacing: "-0.04em" }}>
-              {data.destination} eSIM
+              {listingName(data)}
             </Typography>
           </Box>
 
@@ -48,7 +45,7 @@ export function ListingDetailPage() {
                   </Stack>
                 </Box>
                 <Box role="group" aria-labelledby="validity-heading">
-                  <Typography id="validity-heading" component="h2" fontWeight={750} fontSize={19} sx={{ mb: 1.25 }}>Validity</Typography>
+                  <Typography id="validity-heading" component="h2" fontWeight={750} fontSize={19} sx={{ mb: 1.25 }}>Days</Typography>
                   <Stack direction="row" flexWrap="wrap" gap={1}>
                     {days.map(day => (
                       <Button key={day} aria-pressed={selectedDays === day} disabled={!availableDays.has(day)}
@@ -72,7 +69,7 @@ export function ListingDetailPage() {
                       {allowanceLabel} · {selectedVariation.days} {selectedVariation.days === 1 ? "day" : "days"}
                     </Typography>
                   </>
-                ) : <Typography color="text.secondary">Select data and validity to see the price.</Typography>}
+                ) : <Typography color="text.secondary">Select a data allowance and number of days to see the price.</Typography>}
               </Box>
             </Card>
           </Box>

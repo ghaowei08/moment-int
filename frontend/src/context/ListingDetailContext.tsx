@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { useMatch } from "react-router-dom";
+import { useLocation, useMatch, useSearchParams } from "react-router-dom";
 import { ListingApiError, readListingDetail } from "../api/listing.api";
 import type {
   ListingDetailContextValue, ListingDetailResult, ListingDetailSelection,
@@ -9,9 +9,11 @@ const ListingDetailContext = createContext<ListingDetailContextValue | null>(nul
 
 export function ListingDetailProvider({ children }: { children: ReactNode }) {
   const listingId = useMatch("/listings/:listingId")?.params.listingId;
+  const { key: locationKey } = useLocation();
+  const [searchParams] = useSearchParams();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<ListingDetailResult | null>(null);
-  const [selection, setSelection] = useState<ListingDetailSelection | null>(null);
+  const [selection, setSelection] = useState<(ListingDetailSelection & { locationKey: string }) | null>(null);
   const requestKey = `${listingId}:${attempt}`;
   const current = result?.requestKey === requestKey ? result : null;
   const data = current?.data ?? null;
@@ -34,7 +36,10 @@ export function ListingDetailProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [listingId, requestKey]);
 
-  const active = selection?.listingId === data?.id ? selection : null;
+  const active = selection?.locationKey === locationKey ? selection : {
+    allowanceKey: searchParams.get("allowance"),
+    days: searchParams.has("days") ? Number(searchParams.get("days")) : null,
+  };
   const selectedAllowance = data?.allowanceOptions.some(option => option.key === active?.allowanceKey)
     ? active?.allowanceKey ?? null : null;
   const variations = data?.variations ?? [];
@@ -48,12 +53,12 @@ export function ListingDetailProvider({ children }: { children: ReactNode }) {
   function selectAllowance(allowanceKey: string) {
     if (!data?.allowanceOptions.some(option => option.key === allowanceKey)) return;
     const keepDays = variations.some(variation => variation.allowanceKey === allowanceKey && variation.days === selectedDays);
-    setSelection({ listingId: data.id, allowanceKey, days: keepDays ? selectedDays : null });
+    setSelection({ locationKey, listingId: data.id, allowanceKey, days: keepDays ? selectedDays : null });
   }
 
   function selectDays(days: number) {
     if (!data || !availableDays.has(days)) return;
-    setSelection({ listingId: data.id, allowanceKey: selectedAllowance, days });
+    setSelection({ locationKey, listingId: data.id, allowanceKey: selectedAllowance, days });
   }
 
   return (

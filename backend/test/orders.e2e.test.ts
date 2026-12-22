@@ -28,6 +28,7 @@ import type { SettlementView } from "../src/interface/settlement.interface";
 import { setupSwagger } from "../src/openapi/swagger";
 import { demoProductCode } from "../src/openapi/api.schemas";
 import { seedCatalogue } from "../prisma/seed";
+import type { ListingReadService } from "../src/listing/listing-read.service";
 
 const projectRoot = resolve(__dirname, "../..");
 const tempDirectory = mkdtempSync(join(tmpdir(), "moment-esim-"));
@@ -68,6 +69,10 @@ before(async () => {
   const input = await new ProductService().load();
   firstSeed = await seedCatalogue(prisma, input);
   firstIds = await catalogueIds();
+  await prisma.listing.updateMany({
+    where: { channel: { in: ["SHOPEE_MY", "LAZADA_MY"] } },
+    data: { title: "Legacy marketplace title" },
+  });
   secondSeed = await seedCatalogue(prisma, input);
   secondIds = await catalogueIds();
 });
@@ -88,6 +93,7 @@ test("migrates and seeds 570 products twice without changing existing IDs", asyn
   const variants = await prisma.listingDetail.groupBy({ by: ["channel"], _count: true, orderBy: { channel: "asc" } });
   assert.deepEqual(listings.map(row => [row.channel, row._count]), [["LAZADA_MY", 11], ["SHOPEE_MY", 35], ["WEBSITE", 10]]);
   assert.deepEqual(variants.map(row => [row.channel, row._count]), [["LAZADA_MY", 570], ["SHOPEE_MY", 570], ["WEBSITE", 570]]);
+  assert.equal(await prisma.listing.count({ where: { title: "Legacy marketplace title" } }), 0);
   t.diagnostic("570 provider products, 56 listings, 1710 variants. Second seed inserted 0 and preserved all IDs.");
 });
 
@@ -251,6 +257,24 @@ test("website buys three eSIMs once and refunds just the selected unit", async t
     !path.startsWith("/website/orders") && !path.startsWith("/mock/marketplaces")));
 
   const catalogOrigin = (await app.getUrl()) + "/listings";
+  const plans = await fetch(`${catalogOrigin}/plans?country=CN&type=DAILY_PACK&allowance=1GB_PER_DAY&days=5`);
+  assert.equal(plans.status, 200);
+  const filtered = await plans.json() as Awaited<ReturnType<ListingReadService["listPlans"]>>;
+  assert.equal(filtered.total, 1);
+  assert.deepEqual(filtered.items.map(({ destination, productType, allowanceKey, days, priceMyr }) =>
+    [destination, productType, allowanceKey, days, priceMyr]), [
+    ["China", "DAILY_PACK", "1GB_PER_DAY", 5, "21.12"],
+  ]);
+  assert.ok(filtered.options.days.includes(5));
+  const sortedPlans = await fetch(`${catalogOrigin}/plans?country=CN&days=3&pageSize=5&page=2`);
+  assert.equal(sortedPlans.status, 200);
+  const sortedPage = await sortedPlans.json() as Awaited<ReturnType<ListingReadService["listPlans"]>>;
+  assert.deepEqual(sortedPage.items.map(plan => plan.allowanceLabel), ["3GB", "5GB", "10GB", "20GB", "30GB"]);
+  const noPlans = await fetch(`${catalogOrigin}/plans?country=CN&days=999`);
+  assert.equal(noPlans.status, 200);
+  assert.equal((await noPlans.json() as { total: number }).total, 0);
+  const invalidDays = await fetch(`${catalogOrigin}/plans?days=0`);
+  assert.equal(invalidDays.status, 400);
   const browse = async (query: string) => {
     const response = await fetch(catalogOrigin + query, { signal: AbortSignal.timeout(5_000) });
     assert.equal(response.status, 200);

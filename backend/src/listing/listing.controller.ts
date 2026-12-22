@@ -29,6 +29,33 @@ export class ListingController {
     );
   }
 
+  @Get("plans")
+  @ApiOperation({ summary: "Browse individual website plans at their confirmed prices" })
+  @ApiQuery({ name: "country", required: false, type: String, example: "CN" })
+  @ApiQuery({ name: "type", required: false, enum: ["DAILY_PACK", "DATA_PACK"] })
+  @ApiQuery({ name: "allowance", required: false, type: String, example: "1GB_PER_DAY" })
+  @ApiQuery({ name: "days", required: false, type: Number, example: 5 })
+  @ApiQuery({ name: "page", required: false, type: Number })
+  @ApiQuery({ name: "pageSize", required: false, type: Number })
+  listPlans(
+    @Query("country") country: unknown, @Query("type") type: unknown,
+    @Query("allowance") allowance: unknown, @Query("days") days: unknown,
+    @Query("page") page: unknown, @Query("pageSize") pageSize: unknown,
+  ) {
+    if (type !== undefined && type !== "DAILY_PACK" && type !== "DATA_PACK") {
+      throw new BadRequestException("Invalid plan type");
+    }
+    if ((country !== undefined && typeof country !== "string") ||
+        (allowance !== undefined && typeof allowance !== "string")) {
+      throw new BadRequestException("Country and allowance must be strings");
+    }
+    return this.listings.listPlans(
+      pageNumber(page, "page", 1, Number.MAX_SAFE_INTEGER),
+      pageNumber(pageSize, "pageSize", 6, 50),
+      { country, type, allowance, days: days === undefined ? undefined : pageNumber(days, "days", 1, 2_147_483_647) },
+    );
+  }
+
   @Get(":listingId")
   @ApiOperation({ summary: "Read a published website listing and its sellable variations" })
   @ApiParam({ name: "listingId", description: "ID returned by the public catalog." })

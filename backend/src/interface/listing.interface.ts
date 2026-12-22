@@ -12,6 +12,7 @@ export interface ListingCandidate {
 }
 
 export interface ListingGroup {
+  title: string;
   destinationKey: string;
   destination: string;
   type: ProductType;

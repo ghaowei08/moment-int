@@ -46,8 +46,9 @@ export async function seedCatalogue(prisma: PrismaClient, input: unknown) {
     const listingKey = (listing: { channel: string; listingKey: string }) =>
       listing.channel + "/" + listing.listingKey;
     const existingListings = await tx.listing.findMany({
-      select: { id: true, channel: true, listingKey: true },
+      select: { id: true, channel: true, listingKey: true, title: true, state: true, externalListingId: true },
     });
+    const existingListingsByKey = new Map(existingListings.map(listing => [listingKey(listing), listing]));
     const listingsByKey = new Map(existingListings.map(listing => [listingKey(listing), listing.id]));
     const missingListings: Prisma.ListingCreateManyInput[] = plans
       .filter(plan => !listingsByKey.has(listingKey(plan)))
@@ -56,9 +57,7 @@ export async function seedCatalogue(prisma: PrismaClient, input: unknown) {
         listingKey: key,
         destinationKey: listing.destinationKey,
         productType: listing.type,
-        title: listing.destination + (listing.type === "DAILY_PACK" ? " Daily Pass" : " Data Plan") +
-          " · " + listing.dayOptions.join(", ") + " days · " +
-          listing.allowanceOptions.map(option => option.label).join(" / "),
+        title: listing.title,
         state: channel === "WEBSITE" ? "PUBLISHED" : "DRAFT",
       }));
     if (missingListings.length > 0) {
@@ -101,6 +100,14 @@ export async function seedCatalogue(prisma: PrismaClient, input: unknown) {
       }
     }
     const insertedVariants = await tx.listingDetail.createMany({ data: missingVariants });
+
+    for (const plan of plans) {
+      if (plan.channel === "WEBSITE") continue;
+      const existing = existingListingsByKey.get(listingKey(plan));
+      if (existing?.state === "DRAFT" && existing.externalListingId === null && existing.title !== plan.listing.title) {
+        await tx.listing.update({ where: { id: existing.id }, data: { title: plan.listing.title } });
+      }
+    }
 
     await tx.pricingConfig.upsert({
       where: { id: "default" },
