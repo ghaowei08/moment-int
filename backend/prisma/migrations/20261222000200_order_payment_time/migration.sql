@@ -1,0 +1,1 @@
+ALTER TABLE "Order" ADD COLUMN "paidAtFromSource" BOOLEAN NOT NULL DEFAULT false;

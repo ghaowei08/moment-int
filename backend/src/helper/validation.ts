@@ -14,6 +14,19 @@ export function requiredText(input: unknown, name: string, minimum = 1): string 
   return input.trim();
 }
 
+export function optionalPaymentTime(input: unknown, name: string): Date | undefined {
+  if (input === undefined) return undefined;
+  const value = requiredText(input, name);
+  const date = new Date(value);
+  const localDate = new Date(value.slice(0, 10));
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
+      !Number.isFinite(date.getTime()) || !Number.isFinite(localDate.getTime()) ||
+      localDate.toISOString().slice(0, 10) !== value.slice(0, 10)) {
+    throw new BadRequestException(name + " must be an ISO 8601 timestamp with a time zone");
+  }
+  return date;
+}
+
 export function positiveDecimalUnits(value: unknown, places: number, label: string): bigint {
   if (typeof value !== "number" && typeof value !== "string") {
     throw new Error(label + " must be a positive decimal");

@@ -9,7 +9,14 @@ import { OrderController } from "./order.controller";
 import { OrdersService } from "./orders.service";
 
 @Module({
-  imports: [AuthModule, DatabaseModule, WebsiteModule, ShopeeModule, LazadaModule, PurchaseModule],
+  imports: [
+    AuthModule,
+    DatabaseModule,
+    WebsiteModule,
+    ShopeeModule,
+    LazadaModule,
+    PurchaseModule,
+  ],
   controllers: [OrderController],
   providers: [OrdersService],
   exports: [OrdersService],

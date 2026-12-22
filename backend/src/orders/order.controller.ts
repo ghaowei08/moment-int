@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Headers,
+  HttpCode,
+  Param,
+  Post,
+  UseGuards,
+} from "@nestjs/common";
 import { CheckoutGuard } from "../../libs/guard/checkout.guard";
 import { OrdersService } from "./orders.service";
 
@@ -14,12 +24,23 @@ export class OrderController {
   }
 
   @Get(":channel/:orderId")
+  @Header("Cache-Control", "no-store")
   read(
     @Param("channel") channel: string,
     @Param("orderId") orderId: string,
     @Headers("authorization") auth: string | undefined,
   ) {
     return this.orders.readOrder(channel, orderId, auth);
+  }
+
+  @Get(":channel/:externalOrderId/delivery")
+  @Header("Cache-Control", "no-store")
+  readMarketplaceDelivery(
+    @Param("channel") channel: string,
+    @Param("externalOrderId") orderId: string,
+    @Headers("authorization") auth: string | undefined,
+  ) {
+    return this.orders.readMarketplaceDelivery(channel, orderId, auth);
   }
 
   @Post(":channel/polling")

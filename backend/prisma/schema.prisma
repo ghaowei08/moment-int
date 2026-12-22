@@ -204,6 +204,7 @@ model Order {
   checkoutSnapshot       String
   deliveryCredentialHash String?
   paidAt                 DateTime     @default(now())
+  paidAtFromSource       Boolean      @default(false)
   buyerPaidMyr           Decimal
   items                  OrderItem[]
   refunds                RefundCase[]

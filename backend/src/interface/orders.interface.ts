@@ -2,14 +2,11 @@ import type { Channel, Prisma } from "@prisma/client";
 
 export type OrdersSource = "notification" | "polling";
 
-export interface OrdersManager {
-  readOrder(input: unknown, source: OrdersSource): OrdersStandardOrder | undefined;
-}
-
 export interface OrdersStandardOrder {
   channel: Channel;
   externalOrderId: string;
   paidMyr: Prisma.Decimal;
+  paidAt?: Date;
   deliveryCredentialHash: string | null;
   items: { externalLineId: string; sellerSku: string; quantity: number; unitPriceMyr?: Prisma.Decimal }[];
 }

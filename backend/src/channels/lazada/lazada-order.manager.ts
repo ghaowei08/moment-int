@@ -1,19 +1,33 @@
-import { BadRequestException, Injectable, OnModuleDestroy } from "@nestjs/common";
-import { bodyObject, requiredText } from "../../helper/validation";
+import { BadRequestException, Injectable } from "@nestjs/common";
+import {
+  bodyObject,
+  optionalPaymentTime,
+  requiredText,
+} from "../../helper/validation";
 import type {
-  OrdersManager, OrdersSource, OrdersStandardOrder,
+  OrdersSource,
+  OrdersStandardOrder,
 } from "../../interface/orders.interface";
 import { OrderPollingService } from "../../../libs/polling/order-polling.service";
-import { entries, id, money, requireMyr } from "../../../libs/marketplace/marketplace.validation";
+import {
+  entries,
+  id,
+  money,
+  requireMyr,
+} from "../../../libs/marketplace/marketplace.validation";
 
 import { lazadaData } from "./lazada.validation";
+import { OrderManager } from "../../orders/order.manager";
 
 @Injectable()
-export class LazadaOrderManager implements OrdersManager, OnModuleDestroy {
+export class LazadaOrderManager extends OrderManager {
   readonly channel = "LAZADA_MY";
-  readonly polling = new OrderPollingService("Lazada");
+  override readonly polling = new OrderPollingService("Lazada");
 
-  readOrder(raw: unknown, source: OrdersSource): OrdersStandardOrder | undefined {
+  readOrder(
+    raw: unknown,
+    source: OrdersSource,
+  ): OrdersStandardOrder | undefined {
     const body = bodyObject(raw);
     const notification = source === "notification" ? lazadaData(body, 0) : null;
     const pollOrder = notification ? null : bodyObject(body.order);
@@ -22,16 +36,25 @@ export class LazadaOrderManager implements OrdersManager, OnModuleDestroy {
       : id(pollOrder?.order_id, "order_id");
     const status = (notification ?? pollOrder)?.order_status;
     const payment = bodyObject(body.payment);
-    if (payment.confirmed !== true ||
-        !["pending", "packed", "ready_to_ship", "shipped", "delivered"].includes(String(status))) {
+    if (
+      payment.confirmed !== true ||
+      !["pending", "packed", "ready_to_ship", "shipped", "delivered"].includes(
+        String(status),
+      )
+    ) {
       return undefined;
     }
     requireMyr(payment.currency);
     const orderItems = bodyObject(body.orderItems);
-    if (orderItems.code !== "0") throw new BadRequestException("The Lazada order items fixture must be successful");
-    const items = entries(orderItems.data, "order items").map(line => {
+    if (orderItems.code !== "0")
+      throw new BadRequestException(
+        "The Lazada order items fixture must be successful",
+      );
+    const items = entries(orderItems.data, "order items").map((line) => {
       if (id(line.order_id, "order_id") !== externalOrderId) {
-        throw new BadRequestException("The Lazada items belong to a different order");
+        throw new BadRequestException(
+          "The Lazada items belong to a different order",
+        );
       }
       requireMyr(line.currency);
       return {
@@ -42,18 +65,23 @@ export class LazadaOrderManager implements OrdersManager, OnModuleDestroy {
       };
     });
     if (notification) {
-      const notifiedLine = id(notification.trade_order_line_id, "trade_order_line_id");
-      if (!items.some(item => item.externalLineId === notifiedLine)) {
-        throw new BadRequestException("The notified Lazada line is missing from the order items");
+      const notifiedLine = id(
+        notification.trade_order_line_id,
+        "trade_order_line_id",
+      );
+      if (!items.some((item) => item.externalLineId === notifiedLine)) {
+        throw new BadRequestException(
+          "The notified Lazada line is missing from the order items",
+        );
       }
     }
     return {
-      channel: this.channel, deliveryCredentialHash: null, externalOrderId, items,
+      channel: this.channel,
+      deliveryCredentialHash: null,
+      externalOrderId,
+      items,
       paidMyr: money(payment.amountMyr, "payment.amountMyr"),
+      paidAt: optionalPaymentTime(payment.paidAt, "payment.paidAt"),
     };
-  }
-
-  onModuleDestroy(): Promise<void> {
-    return this.polling.stop();
   }
 }

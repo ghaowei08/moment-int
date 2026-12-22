@@ -476,7 +476,8 @@ for (const [slug, channel] of [["shopee", "SHOPEE_MY"], ["lazada", "LAZADA_MY"]]
       isShopee ? shopeeOrder(false) : lazadaOrder(false)), { ignored: true });
     assert.equal(await prisma.order.count(), ordersBefore);
 
-    const orderNotice = isShopee ? shopeeOrder(true) : lazadaOrder(true);
+    const buyerToken = randomUUID();
+    const orderNotice = { ...(isShopee ? shopeeOrder(true) : lazadaOrder(true)), buyerToken };
     const lazadaDetail = lazadaOrder(true);
     const pollingFixture = isShopee ? { orderDetail: shopeeOrder(true).orderDetail } : {
       order: { order_id: externalOrderId, order_status: "pending" },
@@ -534,6 +535,11 @@ for (const [slug, channel] of [["shopee", "SHOPEE_MY"], ["lazada", "LAZADA_MY"]]
     const readPath = base + "/" + orderId;
     await request(app, readPath, randomUUID(), 401);
     const read = () => request<OrdersMarketplaceRead>(app, readPath, checkoutToken, 200);
+    const deliveryPath = base + "/" + externalOrderId + "/delivery";
+    await request(app, deliveryPath, checkoutToken, 404);
+    await request(app, deliveryPath, randomUUID(), 404);
+    await request(app, intakePath, checkoutToken, 409, { ...orderNotice, buyerToken: randomUUID() });
+    const readDelivery = () => request<OrdersMarketplaceRead>(app, deliveryPath, buyerToken, 200);
     const unitsFrom = (order: OrdersMarketplaceRead) => order.items.flatMap(item => item.units);
     const issued = await waitFor(read, order => {
       const units = unitsFrom(order);
@@ -547,6 +553,7 @@ for (const [slug, channel] of [["shopee", "SHOPEE_MY"], ["lazada", "LAZADA_MY"]]
     const originalUnits = unitsFrom(issued);
     assert.ok(originalUnits.every(unit => unit.lpa?.startsWith("LPA:1$mock-esim.invalid$")));
     assert.equal(new Set(originalUnits.map(unit => unit.lpa)).size, 3);
+    assert.deepEqual(await readDelivery(), issued);
 
     const line = issued.items.find(item => item.externalLineId === targetLine)!;
     const selected = line.units[isShopee ? 1 : 0];
@@ -657,6 +664,7 @@ for (const [slug, channel] of [["shopee", "SHOPEE_MY"], ["lazada", "LAZADA_MY"]]
     }), unitsBeforeReplay);
 
     const finalUnits = unitsFrom(await read());
+    assert.deepEqual(unitsFrom(await readDelivery()), finalUnits);
     assert.equal(finalUnits.find(unit => unit.id === selected.id)?.qrAccessState, "REVOKED");
     assert.equal(finalUnits.find(unit => unit.id === selected.id)?.lpa, undefined);
     assert.deepEqual(finalUnits.filter(unit => unit.id !== selected.id), originalUnits.filter(unit => unit.id !== selected.id));
@@ -871,6 +879,38 @@ for (const [slug, channel] of [["website", "WEBSITE"], ["shopee", "SHOPEE_MY"], 
     t.diagnostic(slug + " preserved NOT_ACTIVATED evidence and kept the late-issued refunded QR hidden after callback replay.");
   });
 }
+
+test("delayed marketplace orders appear on the actual Malaysian payment day", async t => {
+  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+  t.after(() => app.close());
+  await app.listen(0, "127.0.0.1");
+
+  const shopeeSku = await prisma.listingDetail.findFirstOrThrow({ where: { channel: "SHOPEE_MY", productCode: demoProductCode } });
+  const lazadaSku = await prisma.listingDetail.findFirstOrThrow({ where: { channel: "LAZADA_MY", productCode: demoProductCode } });
+  const shopeeTime = new Date("2024-03-18T23:59:59+08:00");
+  const lazadaTime = "2024-03-19T00:00:00+08:00";
+  const shopee = shopeeOrderFixture(randomUUID(), shopeeSku.sellerSku, true);
+  shopee.orderDetail.response.order_list[0].pay_time = shopeeTime.getTime() / 1_000;
+  const shopeeReceipt = await request<{ id: string }>(app, "/orders/shopee", checkoutToken, 200, shopee);
+  const lazada = lazadaOrderFixture(randomUUID(), lazadaSku.sellerSku, true);
+  const lazadaReceipt = await request<{ id: string }>(app, "/orders/lazada", checkoutToken, 200, lazada);
+  const readOrder = (id: string) => prisma.order.findUniqueOrThrow({ where: { id } });
+  assert.equal((await readOrder(lazadaReceipt.id)).paidAtFromSource, false);
+  assert.deepEqual(await request(app, "/orders/lazada", checkoutToken, 200, {
+    ...lazada, payment: { ...lazada.payment, paidAt: lazadaTime },
+  }), { id: lazadaReceipt.id, replay: true });
+  assert.deepEqual((await readOrder(shopeeReceipt.id)).paidAt, shopeeTime);
+  assert.deepEqual((await readOrder(lazadaReceipt.id)).paidAt, new Date(lazadaTime));
+  assert.deepEqual(await request(app, "/orders/lazada", checkoutToken, 200, lazada), { id: lazadaReceipt.id, replay: true });
+  await request(app, "/orders/lazada", checkoutToken, 409, {
+    ...lazada, payment: { ...lazada.payment, paidAt: "2024-03-19T01:00:00+08:00" },
+  });
+
+  const report = await request<ReportProfitView>(app, "/reports/profit?from=2024-03-18&to=2024-03-19", adminToken, 200);
+  assert.deepEqual(report.rows.map(row => [row.day, row.channel, row.orders]), [
+    ["2024-03-19", "LAZADA_MY", 1], ["2024-03-18", "SHOPEE_MY", 1],
+  ]);
+});
 
 test("provider results can arrive before acceptance, fail without delivery, and retry a timed-out purchase with the original key", async t => {
   const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
