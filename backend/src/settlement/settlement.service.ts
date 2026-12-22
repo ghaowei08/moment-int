@@ -6,7 +6,7 @@ import { settlementCoveredRefunds, settlementRefundList } from "../../libs/settl
 import { LazadaSettlementManager } from "../channels/lazada/lazada-settlement.manager";
 import { ShopeeSettlementManager } from "../channels/shopee/shopee-settlement.manager";
 import { WebsiteSettlementManager } from "../channels/website/website-settlement.manager";
-import { bodyObject } from "../common/validation";
+import { bodyObject } from "../helper/validation";
 import { PrismaService } from "../database/prisma.service";
 import type { SettlementManager, SettlementOrder, SettlementPendingReason, SettlementView } from "../interface/settlement.interface";
 

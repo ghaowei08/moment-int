@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, UnauthorizedException } from "@nestjs/common";
 import type { MockProviderPurchase } from "@prisma/client";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { bodyObject, requiredText } from "../common/validation";
+import { bodyObject, requiredText } from "../helper/validation";
 import { PrismaService } from "../database/prisma.service";
 import type { PurchaseProviderOrder, PurchaseProviderResult, PurchaseProviderUsage } from "../interface/purchase.interface";
 

@@ -8,7 +8,17 @@ import { LazadaSettlementManager } from "./lazada-settlement.manager";
 
 @Module({
   imports: [AuthModule, DatabaseModule],
-  providers: [LazadaOrderManager, LazadaPricingManager, LazadaRefundManager, LazadaSettlementManager],
-  exports: [LazadaOrderManager, LazadaPricingManager, LazadaRefundManager, LazadaSettlementManager],
+  providers: [
+    LazadaOrderManager,
+    LazadaPricingManager,
+    LazadaRefundManager,
+    LazadaSettlementManager,
+  ],
+  exports: [
+    LazadaOrderManager,
+    LazadaPricingManager,
+    LazadaRefundManager,
+    LazadaSettlementManager,
+  ],
 })
 export class LazadaModule {}

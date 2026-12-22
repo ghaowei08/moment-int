@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { settlementAmount } from "../../../libs/settlement/settlement.validation";
-import { requiredText } from "../../common/validation";
+import { requiredText } from "../../helper/validation";
 import type { SettlementEvidence, SettlementManager } from "../../interface/settlement.interface";
 
 @Injectable()

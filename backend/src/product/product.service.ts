@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Injectable } from "@nestjs/common";
-import { positiveDecimalUnits } from "../common/validation";
+import { positiveDecimalUnits } from "../helper/validation";
 import type { ProductAllowance, ProductRecord, ProductType } from "../interface/product.interface";
 
 export const productDestinationNames: Readonly<Record<string, string>> = {

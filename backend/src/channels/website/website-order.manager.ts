@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { AuthService } from "../../auth/auth.service";
-import { bodyObject, positiveDecimalUnits, requiredText } from "../../common/validation";
+import { bodyObject, positiveDecimalUnits, requiredText } from "../../helper/validation";
 import { Prisma } from "@prisma/client";
 import type { OrdersManager, OrdersStandardOrder } from "../../interface/orders.interface";
 

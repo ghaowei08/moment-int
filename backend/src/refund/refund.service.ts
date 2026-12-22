@@ -3,7 +3,7 @@ import { Prisma, type RefundUnit } from "@prisma/client";
 import { LazadaRefundManager } from "../channels/lazada/lazada-refund.manager";
 import { ShopeeRefundManager } from "../channels/shopee/shopee-refund.manager";
 import { WebsiteRefundManager } from "../channels/website/website-refund.manager";
-import { bodyObject } from "../common/validation";
+import { bodyObject } from "../helper/validation";
 import { PrismaService } from "../database/prisma.service";
 import type { RefundManager, RefundMarketplaceRequest, RefundTarget, RefundWebsiteRequest } from "../interface/refund.interface";
 

@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, OnModuleDestroy } from "@nestjs/common";
-import { bodyObject, requiredText } from "../../common/validation";
+import { bodyObject, requiredText } from "../../helper/validation";
 import type {
   OrdersManager, OrdersSource, OrdersStandardOrder,
 } from "../../interface/orders.interface";

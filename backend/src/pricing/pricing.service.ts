@@ -1,8 +1,16 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { Prisma } from "@prisma/client";
-import { bodyObject, positiveDecimalUnits } from "../common/validation";
+import { bodyObject, positiveDecimalUnits } from "../helper/validation";
 import { PrismaService } from "../database/prisma.service";
-import type { PricingDetailView, PricingPendingUpdate } from "../interface/pricing.interface";
+import type {
+  PricingDetailView,
+  PricingPendingUpdate,
+} from "../interface/pricing.interface";
 import { LazadaPricingManager } from "../channels/lazada/lazada-pricing.manager";
 import { ShopeePricingManager } from "../channels/shopee/shopee-pricing.manager";
 import { WebsitePricingManager } from "../channels/website/website-pricing.manager";
@@ -29,10 +37,13 @@ export class PricingService {
       channel: detail.channel,
       basePriceMyr: detail.basePriceMyr.toFixed(2),
       overridePriceMyr: detail.overridePriceMyr?.toFixed(2) ?? null,
-      desiredPriceMyr: (detail.overridePriceMyr ?? detail.basePriceMyr).toFixed(2),
+      desiredPriceMyr: (detail.overridePriceMyr ?? detail.basePriceMyr).toFixed(
+        2,
+      ),
       confirmedPriceMyr: detail.confirmedPriceMyr?.toFixed(2) ?? null,
       revision: change?.revision ?? 0,
-      syncState: change?.state ?? (detail.confirmedPriceMyr ? "SYNCED" : "UNSYNCED"),
+      syncState:
+        change?.state ?? (detail.confirmedPriceMyr ? "SYNCED" : "UNSYNCED"),
       syncError: change?.error ?? null,
     };
   }
@@ -50,29 +61,45 @@ export class PricingService {
       const cents = positiveDecimalUnits(value, 2, "overridePriceMyr");
       return new Prisma.Decimal(cents.toString()).div(100);
     } catch {
-      throw new BadRequestException("overridePriceMyr must be a positive MYR amount with at most two decimals, or null");
+      throw new BadRequestException(
+        "overridePriceMyr must be a positive MYR amount with at most two decimals, or null",
+      );
     }
   }
 
-  private stage(id: string, override: Prisma.Decimal | null): Promise<PricingPendingUpdate | null> {
-    return this.prisma.withTransaction(async tx => {
+  private stage(
+    id: string,
+    override: Prisma.Decimal | null,
+  ): Promise<PricingPendingUpdate | null> {
+    return this.prisma.withTransaction(async (tx) => {
       const detail = await tx.listingDetail.findUnique({ where: { id } });
       if (!detail) throw new NotFoundException("Listing detail not found");
 
       const pending = await tx.pricingChange.findFirst({
-        where: { listingId: detail.listingId, state: { in: ["PENDING", "FAILED"] } },
+        where: {
+          listingId: detail.listingId,
+          state: { in: ["PENDING", "FAILED"] },
+        },
       });
-      const unchanged = override === null ? detail.overridePriceMyr === null : override.eq(detail.overridePriceMyr ?? 0);
+      const unchanged =
+        override === null
+          ? detail.overridePriceMyr === null
+          : override.eq(detail.overridePriceMyr ?? 0);
       const channel = detail.channel;
       if (unchanged) {
-        return pending?.listingDetailId === id && channel !== "WEBSITE" ? { ...pending, channel } : null;
+        return pending?.listingDetailId === id && channel !== "WEBSITE"
+          ? { ...pending, channel }
+          : null;
       }
       if (pending) {
-        throw new ConflictException("Listing has an outstanding price update. Retry that update first.");
+        throw new ConflictException(
+          "Listing has an outstanding price update. Retry that update first.",
+        );
       }
 
       const price = override ?? detail.basePriceMyr;
-      if (channel === "SHOPEE_MY") await this.shopee.validateListing(tx, detail.listingId, id, price);
+      if (channel === "SHOPEE_MY")
+        await this.shopee.validateListing(tx, detail.listingId, id, price);
 
       const { priceRevision } = await tx.listing.update({
         where: { id: detail.listingId },
@@ -106,12 +133,16 @@ export class PricingService {
     } catch {
       await this.prisma.pricingChange.updateMany({
         where: { id: change.id, state: { not: "SYNCED" } },
-        data: { state: "FAILED", error: "Mock marketplace price sync failed. Repeat this override to retry." },
+        data: {
+          state: "FAILED",
+          error:
+            "Mock marketplace price sync failed. Repeat this override to retry.",
+        },
       });
       return;
     }
 
-    await this.prisma.withTransaction(async tx => {
+    await this.prisma.withTransaction(async (tx) => {
       const syncedAt = new Date();
       const updated = await tx.pricingChange.updateMany({
         where: { id: change.id, state: { not: "SYNCED" } },
@@ -120,7 +151,10 @@ export class PricingService {
       if (updated.count === 1) {
         await tx.listingDetail.update({
           where: { id: change.listingDetailId },
-          data: { confirmedPriceMyr: change.targetPriceMyr, priceConfirmedAt: syncedAt },
+          data: {
+            confirmedPriceMyr: change.targetPriceMyr,
+            priceConfirmedAt: syncedAt,
+          },
         });
       }
     });

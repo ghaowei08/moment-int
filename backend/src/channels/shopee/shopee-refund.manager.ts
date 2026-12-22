@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { entries, id, money, requireMyr } from "../../../libs/marketplace/marketplace.validation";
 import { AuthService } from "../../auth/auth.service";
-import { bodyObject, requiredText } from "../../common/validation";
+import { bodyObject, requiredText } from "../../helper/validation";
 import type { RefundManager, RefundMarketplaceRequest } from "../../interface/refund.interface";
 import { quantity, shopeeLineId } from "./shopee.validation";
 

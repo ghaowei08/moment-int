@@ -2,7 +2,7 @@ import { BadRequestException, Injectable } from "@nestjs/common";
 import {
   settlementAmount, settlementConfirmed, settlementCoveredRefunds, settlementRefundList,
 } from "../../../libs/settlement/settlement.validation";
-import { bodyObject, requiredText } from "../../common/validation";
+import { bodyObject, requiredText } from "../../helper/validation";
 import type { SettlementEvidence, SettlementManager } from "../../interface/settlement.interface";
 
 @Injectable()

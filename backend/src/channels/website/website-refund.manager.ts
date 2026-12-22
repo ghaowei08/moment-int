@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { AuthService } from "../../auth/auth.service";
-import { bodyObject, positiveDecimalUnits, requiredText } from "../../common/validation";
+import { bodyObject, positiveDecimalUnits, requiredText } from "../../helper/validation";
 import type { RefundManager, RefundWebsiteRequest } from "../../interface/refund.interface";
 
 @Injectable()
