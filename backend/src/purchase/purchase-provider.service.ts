@@ -67,7 +67,7 @@ export class PurchaseProviderService {
 
   verifyWebhook(input: unknown): Record<string, unknown> {
     const { sign, ...body } = bodyObject(input);
-    const secret = process.env.ESIM_PROVIDER_WEBHOOK_SECRET;
+    const secret = process.env.WEBBOOK_PROVIDER_SECRET;
     if (!secret || typeof sign !== "string" || !/^[0-9a-f]{32}$/.test(sign)) {
       throw new UnauthorizedException("Invalid provider signature");
     }

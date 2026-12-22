@@ -61,7 +61,7 @@ before(async () => {
   cpSync(join(projectRoot, "prisma/migrations"), join(tempDirectory, "migrations"), { recursive: true });
   process.env.WEBSITE_CHECKOUT_TOKEN = checkoutToken;
   process.env.NODE_ENV = "test";
-  process.env.ESIM_PROVIDER_WEBHOOK_SECRET = providerSecret;
+  process.env.WEBBOOK_PROVIDER_SECRET = providerSecret;
   execFileSync(process.execPath, [join(projectRoot, "node_modules/prisma/build/index.js"), "migrate", "deploy", "--schema", schemaPath], {
     cwd: projectRoot, env: process.env, stdio: "pipe",
   });
