@@ -15,9 +15,9 @@ Build a system that manages the products we list on each channel (website, Shope
 
 | File | What it is |
 |---|---|
-| [provider-api.md](backend/provider-api.md) | The eSIM provider's API: catalogue, ordering, webhooks |
-| [provider-products.json](backend/provider-products.json) | The provider's full catalogue response (570 products), the products to sell |
-| [provider-products.csv](backend/provider-products.csv) | The same catalogue as a spreadsheet, for reading |
+| [provider-api.md](provider-api.md) | The eSIM provider's API: catalogue, ordering, webhooks |
+| [provider-products.json](provider-products.json) | The provider's full catalogue response (570 products), the products to sell |
+| [provider-products.csv](provider-products.csv) | The same catalogue as a spreadsheet, for reading |
 
 Marketplace APIs (read the parts you need):
 

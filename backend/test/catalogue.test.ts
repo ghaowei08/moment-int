@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { test } from "node:test";
+import { before, test } from "node:test";
 import { ProductService } from "../src/product/product.service";
 import { ListingDetailService } from "../src/listing-detail/listing-detail.service";
 import { ListingService } from "../src/listing/listing.service";
 
-const fixturePath = join(__dirname, "../../provider-products.json");
-const input: unknown = JSON.parse(readFileSync(fixturePath, "utf8").replace(/^\uFEFF/, ""));
 const productService = new ProductService();
-const products = productService.parse(input);
 const grouping = new ListingService(new ListingDetailService());
+let products: ReturnType<ProductService["parse"]>;
+
+before(async () => {
+  products = productService.parse(await productService.load());
+});
 
 const cents = (value: string) => Number(value.replace(".", ""));
 

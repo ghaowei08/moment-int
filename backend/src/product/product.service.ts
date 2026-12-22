@@ -83,7 +83,7 @@ function getAllowance(
 
 @Injectable()
 export class ProductService {
-  async load(catalogueFile = resolve("provider-products.json")): Promise<unknown> {
+  async load(catalogueFile = resolve("../original/provider-products.json")): Promise<unknown> {
     const contents = await readFile(catalogueFile, "utf8");
     return JSON.parse(contents.replace(/^\uFEFF/, ""));
   }

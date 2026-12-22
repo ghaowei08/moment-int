@@ -1,6 +1,6 @@
 # eSIM backend
 
-Run the commands below from the `backend/` directory. See the [project overview](../README.md) for the data model and the [take-home assignment](../ASSIGNMENT.md) for requirements.
+Run the commands below from the `backend/` directory. See the [project overview](../README.md) for the data model and the [take-home assignment](../original/ASSIGNMENT.md) for requirements.
 
 ## NestJS project structure
 
@@ -90,7 +90,7 @@ A seeded example is `WEBSITE/A-0021-ES-AU-T-ab2-30D/60D-20GB` at MYR 78.60 per u
 
 ## Supplier purchase results
 
-All three sales channels use the same purchase flow. `POST /purchases/provider-webhook` accepts signed provider callbacks when `ESIM_PROVIDER_WEBHOOK_SECRET` is set. It uses the signature format in [provider-api.md §7.5](provider-api.md#75-signature). Array elements use dot paths with zero-based indices, matching the dot paths for nested objects. Mock purchase delivery works without configuring the webhook secret.
+All three sales channels use the same purchase flow. `POST /purchases/provider-webhook` accepts signed provider callbacks when `ESIM_PROVIDER_WEBHOOK_SECRET` is set. It uses the signature format in [provider-api.md §7.5](../original/provider-api.md#75-signature). Array elements use dot paths with zero-based indices, matching the dot paths for nested objects. Mock purchase delivery works without configuring the webhook secret.
 
 The create response acknowledges receipt. The `eventType = 1` result matches one eSIM by its idempotency key and checks the order references when provided. `0000` stores the provider order number, ICCID and LPA. A failure such as `5044` stores the provider code and message on that eSIM and leaves it without an LPA. Buyer order reads expose the purchase state. The provider error details stay in the database.
 

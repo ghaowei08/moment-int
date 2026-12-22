@@ -1,6 +1,6 @@
 # Travel eSIM commerce take-home
 
-A TypeScript application for selling travel eSIMs on a website, Shopee MY, and Lazada MY. It groups a supplier catalogue into channel listings, buys one eSIM per paid unit, handles per-unit refunds, and reconciles order profit. The [original assignment](ASSIGNMENT.md) and [supplier API reference](backend/provider-api.md) are included.
+A TypeScript application for selling travel eSIMs on a website, Shopee MY, and Lazada MY. It groups a supplier catalogue into channel listings, buys one eSIM per paid unit, handles per-unit refunds, and reconciles order profit. The [original assignment](original/ASSIGNMENT.md), [supplier API reference](original/provider-api.md), and catalogue files are in [`original/`](original/).
 
 ## Stack and architecture
 
