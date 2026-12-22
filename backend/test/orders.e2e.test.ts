@@ -1,7 +1,9 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -16,7 +18,6 @@ import { UserService } from "../src/user/user.service";
 import { AuthService } from "../src/auth/auth.service";
 import type { AuthAccessClaims, AuthTokens } from "../src/interface/auth.interface";
 import { ProductService } from "../src/product/product.service";
-import { PurchaseProviderService } from "../src/purchase/purchase-provider.service";
 import { PurchaseService } from "../src/purchase/purchase.service";
 import type { OrdersBuyerOrder, OrdersMarketplaceRead } from "../src/interface/orders.interface";
 import type { ListingPublicDetail, ListingPublicPage } from "../src/interface/listing.interface";
@@ -169,9 +170,26 @@ function signedUsageEvent(eventType: 4 | 5, fields: Record<string, string>) {
   return { code: "0000", msg: "success", data, sign };
 }
 
+function purchaseTestHooks(app: INestApplication) {
+  return app.get(PurchaseService) as unknown as {
+    submitProviderOrder: PurchaseService["submitProviderOrder"];
+    lookupMockResult: PurchaseService["lookupMockResult"];
+    appendInboxEvent: PurchaseService["appendInboxEvent"];
+    readReadyInboxEvents: PurchaseService["readReadyInboxEvents"];
+    hasPendingInboxResult: PurchaseService["hasPendingInboxResult"];
+    readInboxStats: PurchaseService["readInboxStats"];
+  };
+}
+
+async function sendAndProcessWebhook(app: INestApplication, body: unknown) {
+  const ack = await request(app, "/purchases/provider-webhook", checkoutToken, 200, body);
+  await waitFor(() => purchaseTestHooks(app).readReadyInboxEvents(), rows => rows.length === 0);
+  return ack;
+}
+
 function reportUsage(app: INestApplication, unit: EsimUnit, orderStatus: string, observedAt: Date) {
   assert.ok(unit.providerOrderNo && unit.iccid);
-  return request(app, "/purchases/provider-webhook", checkoutToken, 200, signedUsageEvent(5, {
+  return sendAndProcessWebhook(app, signedUsageEvent(5, {
     orderNo: unit.providerOrderNo, channelOrderNo: unit.providerReference, iccid: unit.iccid,
     orderStatus, statusChangeTime: observedAt.toISOString(),
   }));
@@ -765,9 +783,9 @@ for (const [slug, channel] of [["website", "WEBSITE"], ["shopee", "SHOPEE_MY"], 
   test(slug + " refunds a confirmed unactivated eSIM and keeps a late-issued refunded eSIM hidden", async t => {
     const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
     t.after(() => app.close());
-    const provider = app.get(PurchaseProviderService);
-    const originalSubmit = provider.submit.bind(provider);
-    t.mock.method(provider, "submit", async (order: PurchaseProviderOrder) => {
+    const provider = purchaseTestHooks(app);
+    const originalSubmit = provider.submitProviderOrder.bind(provider);
+    t.mock.method(provider, "submitProviderOrder", async (order: PurchaseProviderOrder) => {
       const orderNo = await originalSubmit(order);
       await prisma.mockProviderPurchase.update({
         where: { idempotencyKey: order.idempotencyKey }, data: { readyAt: new Date(Date.now() + 60_000) },
@@ -804,7 +822,7 @@ for (const [slug, channel] of [["website", "WEBSITE"], ["shopee", "SHOPEE_MY"], 
         orderNo: unit.providerOrderNo, channelOrderNo: unit.providerReference,
         iccid: "89000" + String(fixture.id).padStart(15, "0"), qrCode: "LPA:1$mock-esim.invalid$" + unit.idempotencyKey,
       });
-      assert.deepEqual(await request(app, "/purchases/provider-webhook", checkoutToken, 200, result), providerAck);
+      assert.deepEqual(await sendAndProcessWebhook(app, result), providerAck);
     };
     await issue(unactivated);
     await issue(other);
@@ -865,7 +883,7 @@ for (const [slug, channel] of [["website", "WEBSITE"], ["shopee", "SHOPEE_MY"], 
 
     const issuedOther = await prisma.esimUnit.findUniqueOrThrow({ where: { id: other.id } });
     assert.ok(issuedOther.iccid);
-    assert.deepEqual(await request(app, "/purchases/provider-webhook", checkoutToken, 200, signedUsageEvent(4, {
+    assert.deepEqual(await sendAndProcessWebhook(app, signedUsageEvent(4, {
       iccid: issuedOther.iccid, state: "Installed", installTime: observedAt.toISOString(),
     })), providerAck);
     await reportUsage(app, issuedOther, "NOTACTIVE", new Date());
@@ -912,6 +930,58 @@ test("delayed marketplace orders appear on the actual Malaysian payment day", as
   ]);
 });
 
+test("a paid refund cancels a claimed eSIM before the provider dispatch", async t => {
+  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+  const provider = purchaseTestHooks(app);
+  const originalSubmit = provider.submitProviderOrder.bind(provider);
+  let dispatchKey: string | undefined;
+  let result: string | undefined;
+  let attempted = false;
+  let resume!: () => void;
+  const paused = new Promise<void>(resolve => { resume = resolve; });
+  t.after(async () => {
+    resume();
+    await app.close();
+  });
+  t.mock.method(provider, "submitProviderOrder", async (order: PurchaseProviderOrder) => {
+    dispatchKey = order.idempotencyKey;
+    await paused;
+    result = await originalSubmit(order);
+    attempted = true;
+    return result;
+  });
+  await app.listen(0, "127.0.0.1");
+
+  const variant = await prisma.listingDetail.findFirstOrThrow({ where: { channel: "WEBSITE", productCode: demoProductCode } });
+  const buyerToken = randomUUID();
+  const order = await request<{ id: string }>(app, "/orders/website", checkoutToken, 200, {
+    checkoutId: randomUUID(), buyerToken, paidAmountMyr: variant.confirmedPriceMyr!.toFixed(2),
+    items: [{ sellerSku: variant.sellerSku, quantity: 1 }],
+  });
+  const readUnit = () => prisma.esimUnit.findFirstOrThrow({ where: { orderItem: { orderId: order.id } } });
+  const unit = await waitFor(readUnit, row => row.procurementState === "SUBMITTING");
+  await waitFor(async () => dispatchKey, key => key === unit.idempotencyKey);
+  const purchaseCount = () => prisma.mockProviderPurchase.count({ where: { idempotencyKey: unit.idempotencyKey } });
+
+  const refund = await request<{ id: string }>(app, "/orders/website/refunds", buyerToken, 200, {
+    orderId: order.id, requestId: randomUUID(), unitId: unit.id,
+  });
+  const paid = await request<{ state: string }>(app, `/orders/website/refunds/${refund.id}/complete`, checkoutToken, 200, {});
+  assert.equal(paid.state, "PAID");
+  assert.equal(await purchaseCount(), 0);
+  resume();
+  await waitFor(async () => attempted, done => done);
+  assert.equal(result, undefined);
+  assert.equal(await purchaseCount(), 0);
+
+  const canceled = await readUnit();
+  assert.equal(canceled.procurementState, "CANCELED");
+  assert.equal(canceled.qrAccessState, "REVOKED");
+  assert.equal(canceled.lpaPayload, null);
+  const profit = await request<ProfitView>(app, "/profits/" + order.id, adminToken, 200);
+  assert.equal(profit.purchaseCostMyr, "0.00");
+});
+
 test("provider results can arrive before acceptance, fail without delivery, and retry a timed-out purchase with the original key", async t => {
   const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
   t.after(() => app.close());
@@ -926,17 +996,17 @@ test("provider results can arrive before acceptance, fail without delivery, and 
   assert.equal(await prisma.purchaseProviderEvent.count({ where: { idempotencyKey: unmatchedKey } }), 0);
   assert.deepEqual(await send(unmatched), ack);
   assert.deepEqual(await send(unmatched), ack);
-  assert.equal(await prisma.purchaseProviderEvent.count({ where: { idempotencyKey: unmatchedKey } }), 1);
+  await waitFor(() => prisma.purchaseProviderEvent.count({ where: { idempotencyKey: unmatchedKey } }), count => count === 1);
 
-  const provider = app.get(PurchaseProviderService);
-  const originalSubmit = provider.submit.bind(provider);
+  const provider = purchaseTestHooks(app);
+  const originalSubmit = provider.submitProviderOrder.bind(provider);
   const attempts: PurchaseProviderOrder[] = [];
   const snapshots = new Map<string, string>();
   const earlyReplies: unknown[] = [];
   let timeoutKey = "";
   let earlyKey = "";
   let failureKey = "";
-  const submit = t.mock.method(provider, "submit", async (command: PurchaseProviderOrder) => {
+  const submit = t.mock.method(provider, "submitProviderOrder", async (command: PurchaseProviderOrder) => {
     attempts.push(command);
     const orderNo = (await originalSubmit(command))!;
     const row = await prisma.mockProviderPurchase.findUniqueOrThrow({ where: { idempotencyKey: command.idempotencyKey } });
@@ -959,11 +1029,11 @@ test("provider results can arrive before acceptance, fail without delivery, and 
         ...refs, iccid: "89000" + String(row.id).padStart(15, "0"),
         qrCode: "LPA:1$mock-esim.invalid$" + earlyKey,
       });
-      earlyReplies.push(await send(callback), await send(callback));
+      earlyReplies.push(await sendAndProcessWebhook(app, callback), await sendAndProcessWebhook(app, callback));
     } else {
       failureKey = command.idempotencyKey;
       const callback = signedProviderResult(failureKey, "5044", "No card available", refs);
-      earlyReplies.push(await send(callback), await send(callback));
+      earlyReplies.push(await sendAndProcessWebhook(app, callback), await sendAndProcessWebhook(app, callback));
     }
     return orderNo;
   });
@@ -1033,7 +1103,7 @@ test("a persisted provider result is reconciled before the worker can submit a d
     orderNo: "TEST-PROVIDER-" + unit.idempotencyKey, channelOrderNo: unit.providerReference,
     iccid: "8997250230000111194", qrCode: "LPA:1$test-provider.invalid$" + unit.idempotencyKey,
   });
-  assert.deepEqual(await request(app, "/purchases/provider-webhook", checkoutToken, 200, early),
+  assert.deepEqual(await sendAndProcessWebhook(app, early),
     { code: "0000", msg: "success" });
   assert.equal(await prisma.purchaseProviderEvent.count({ where: { idempotencyKey: unit.idempotencyKey } }), 1);
 
@@ -1056,6 +1126,450 @@ test("a persisted provider result is reconciled before the worker can submit a d
   assert.equal(decimalFx.profitMyr, "24.59");
 });
 
+
+test("a missing provider callback is recovered by looking up the original purchase key", async t => {
+  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+  t.after(() => app.close());
+  const provider = purchaseTestHooks(app);
+  const originalSubmit = provider.submitProviderOrder.bind(provider);
+  const submit = t.mock.method(provider, "submitProviderOrder", async (order: PurchaseProviderOrder) => {
+    const result = await originalSubmit(order);
+    await prisma.mockProviderPurchase.update({
+      where: { idempotencyKey: order.idempotencyKey }, data: { processedAt: new Date() },
+    });
+    return result;
+  });
+  const lookup = t.mock.method(provider, "lookupMockResult");
+  await app.listen(0, "127.0.0.1");
+  const variant = await prisma.listingDetail.findFirstOrThrow({ where: { channel: "WEBSITE", productCode: demoProductCode } });
+  const buyerToken = randomUUID();
+  const order = await request<{ id: string }>(app, "/orders/website", checkoutToken, 200, {
+    checkoutId: randomUUID(), buyerToken, paidAmountMyr: variant.confirmedPriceMyr!.toFixed(2),
+    items: [{ sellerSku: variant.sellerSku, quantity: 1 }],
+  });
+  const readUnit = () => prisma.esimUnit.findFirstOrThrow({ where: { orderItem: { orderId: order.id } } });
+  const pending = await waitFor(readUnit, row => row.procurementState === "WAITING_PROVIDER");
+  assert.equal(lookup.mock.callCount(), 0);
+  await prisma.esimUnit.update({ where: { id: pending.id }, data: { submittedAt: new Date(Date.now() - 31_000) } });
+  const issued = await waitFor(readUnit, row => row.procurementState === "ISSUED");
+  assert.equal(issued.providerOrderNo, pending.providerOrderNo);
+  assert.equal(submit.mock.callCount(), 1);
+  assert.deepEqual(lookup.mock.calls.map(call => call.arguments[0]), [pending.idempotencyKey]);
+  assert.equal(await prisma.mockProviderPurchase.count({ where: { idempotencyKey: pending.idempotencyKey } }), 1);
+  const delivery = await request<OrdersBuyerOrder>(app, "/orders/website/" + order.id, buyerToken, 200);
+  assert.equal(delivery.items[0].units[0].lpa, issued.lpaPayload);
+  assert.ok(issued.lpaPayload);
+});
+
+test("the provider webhook saves an unmatched event while business SQLite is locked", async t => {
+  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+  t.after(() => app.close());
+  t.mock.method(app.get(PurchaseService), "schedulePendingPurchases", () => {});
+  await app.listen(0, "127.0.0.1");
+
+  let locked = false;
+  const writer = prisma.$transaction(async tx => {
+    await tx.$executeRaw`UPDATE "PricingConfig" SET "id" = "id" WHERE "id" = 'default'`;
+    locked = true;
+    await sleep(1_200);
+  });
+  const idempotencyKey = randomUUID();
+  const event = signedProviderResult(idempotencyKey, "5044", "No card available");
+  try {
+    await waitFor(async () => locked, ready => ready);
+    const started = performance.now();
+    const ack = await request(app, "/purchases/provider-webhook", checkoutToken, 200, event);
+    const elapsedMs = performance.now() - started;
+    assert.deepEqual(ack, { code: "0000", msg: "success" });
+    assert.ok(await purchaseTestHooks(app).hasPendingInboxResult(idempotencyKey));
+    assert.equal(await prisma.purchaseProviderEvent.count({ where: { idempotencyKey } }), 0);
+    t.diagnostic(`Durable ACK after ${Math.round(elapsedMs)} ms with a 1,200 ms SQLite write lock.`);
+  } finally {
+    await writer;
+  }
+  await waitFor(() => prisma.purchaseProviderEvent.count({ where: { idempotencyKey } }), count => count === 1);
+});
+
+test("inbox health reports backlog while the worker is paused and drains a concurrent callback burst", async t => {
+  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+  t.after(() => app.close());
+  const inbox = purchaseTestHooks(app);
+  const paused = t.mock.method(inbox, "readReadyInboxEvents", async () => []);
+  await app.listen(0, "127.0.0.1");
+  const keys = Array.from({ length: 12 }, () => randomUUID());
+  const ackMs = await Promise.all(keys.map(async key => {
+    const start = performance.now();
+    await request(app, "/purchases/provider-webhook", checkoutToken, 200, signedProviderResult(key, "5044", "No card available"));
+    return Math.round(performance.now() - start);
+  }));
+  const metrics = await request<{ pending: number; oldestPendingMs: number; retrying: number }>(app, "/purchases/inbox/health", adminToken, 200);
+  assert.equal(metrics.pending, keys.length);
+  assert.ok(metrics.oldestPendingMs >= 0);
+  const started = performance.now();
+  paused.mock.restore();
+  await waitFor(() => inbox.readInboxStats(), stats => stats.pending === 0);
+  const drainMs = Math.round(performance.now() - started);
+  assert.equal(await prisma.purchaseProviderEvent.count({ where: { idempotencyKey: { in: keys } } }), keys.length);
+  ackMs.sort((a, b) => a - b);
+  t.diagnostic(`Local burst of ${keys.length}: ACK p50 ${ackMs[5]} ms, p95 ${ackMs[11]} ms, drain ${drainMs} ms.`);
+});
+
+async function prepareProviderCallback(t: import("node:test").TestContext) {
+  const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+  t.after(() => app.close());
+  const provider = purchaseTestHooks(app);
+  const originalSubmit = provider.submitProviderOrder.bind(provider);
+  t.mock.method(provider, "submitProviderOrder", async (order: PurchaseProviderOrder) => {
+    const providerOrderNo = await originalSubmit(order);
+    await prisma.mockProviderPurchase.update({
+      where: { idempotencyKey: order.idempotencyKey }, data: { processedAt: new Date() },
+    });
+    return providerOrderNo;
+  });
+  await app.listen(0, "127.0.0.1");
+  const variant = await prisma.listingDetail.findFirstOrThrow({ where: { channel: "WEBSITE", productCode: demoProductCode } });
+  const buyerToken = randomUUID();
+  const order = await request<{ id: string }>(app, "/orders/website", checkoutToken, 200, {
+    checkoutId: randomUUID(), buyerToken, paidAmountMyr: variant.confirmedPriceMyr!.toFixed(2),
+    items: [{ sellerSku: variant.sellerSku, quantity: 1 }],
+  });
+  const readUnit = () => prisma.esimUnit.findFirstOrThrow({ where: { orderItem: { orderId: order.id } } });
+  const pending = await waitFor(readUnit, unit => unit.procurementState === "WAITING_PROVIDER");
+  assert.ok(pending.providerOrderNo);
+  const purchase = await prisma.mockProviderPurchase.findUniqueOrThrow({ where: { idempotencyKey: pending.idempotencyKey } });
+  const expectedLpa = "LPA:1$mock-esim.invalid$" + pending.idempotencyKey;
+  const payload = signedProviderResult(pending.idempotencyKey, "0000", "success", {
+    orderNo: pending.providerOrderNo, channelOrderNo: pending.providerReference,
+    iccid: "89000" + String(purchase.id).padStart(15, "0"), qrCode: expectedLpa,
+  });
+  return { app, readUnit, pending, order, buyerToken, expectedLpa, payload };
+}
+
+for (const lockMs of [9_500, 12_500]) {
+  test(`the provider webhook ACK is independent of a ${lockMs} ms business SQLite write lock`, {
+    skip: process.env.RUN_SQLITE_LOCK_TESTS !== "1",
+    timeout: 30_000,
+  }, async t => {
+    const { app, readUnit, pending, order, buyerToken, expectedLpa, payload } = await prepareProviderCallback(t);
+    const inbox = purchaseTestHooks(app);
+    const send = () => request(app, "/purchases/provider-webhook", checkoutToken, 200, payload);
+    const ack = { code: "0000", msg: "success" };
+    let lockStarted = 0;
+    let lockReleased = 0;
+    const writer = prisma.$transaction(async tx => {
+      await tx.$executeRaw`UPDATE "PricingConfig" SET "id" = "id" WHERE "id" = 'default'`;
+      lockStarted = performance.now();
+      await sleep(lockMs);
+    }, { timeout: lockMs + 5_000 }).then(() => { lockReleased = performance.now(); });
+
+    try {
+      await waitFor(async () => lockStarted, value => value > 0);
+      const started = performance.now();
+      assert.deepEqual(await send(), ack);
+      const firstAckMs = Math.round(performance.now() - started);
+      assert.equal(lockReleased, 0, "the ACK must arrive while the business lock is held");
+      assert.ok(firstAckMs < 10_000, `first ACK took ${firstAckMs} ms`);
+      assert.equal((await readUnit()).procurementState, "WAITING_PROVIDER");
+      const duplicateStarted = performance.now();
+      assert.deepEqual(await send(), ack);
+      const duplicateAckMs = Math.round(performance.now() - duplicateStarted);
+      assert.equal(lockReleased, 0);
+      assert.equal((await inbox.readReadyInboxEvents()).filter(row => row.event.result?.idempotencyKey === pending.idempotencyKey).length, 1);
+
+      await writer;
+      const issued = await waitFor(readUnit, unit => unit.procurementState === "ISSUED");
+      const recoveredMsAfterUnlock = Math.round(performance.now() - lockReleased);
+      assert.equal(issued.lpaPayload, expectedLpa);
+      assert.ok(issued.issuedAt);
+      await waitFor(() => inbox.hasPendingInboxResult(pending.idempotencyKey), pending => !pending);
+      assert.deepEqual(await sendAndProcessWebhook(app, payload), ack);
+      assert.deepEqual(await readUnit(), issued);
+      assert.equal(await prisma.mockProviderPurchase.count({ where: { idempotencyKey: pending.idempotencyKey } }), 1);
+      const delivered = await request<OrdersBuyerOrder>(app, `/orders/website/${order.id}`, buyerToken, 200);
+      assert.deepEqual(delivered.items[0].units.map(unit => unit.lpa), [expectedLpa]);
+      t.diagnostic(JSON.stringify({
+        lockMs: Math.round(lockReleased - lockStarted), firstAckMs, duplicateAckMs,
+        stateDuringLock: pending.procurementState, recoveredMsAfterUnlock,
+        finalState: issued.procurementState,
+      }));
+    } finally {
+      await writer;
+    }
+  });
+}
+
+test("provider HTTP lookup records manual review and recovers the same purchase after token renewal", async t => {
+  const { app, pending, readUnit } = await prepareProviderCallback(t);
+  const unit = await prisma.esimUnit.findUniqueOrThrow({ where: { id: pending.id }, include: { orderItem: true } });
+  const calls: { url?: string; auth?: string; body: unknown }[] = [];
+  let tokens = 0;
+  let available = false;
+  const upstream = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    calls.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(Buffer.concat(chunks).toString()) });
+    const result = req.url === "/openapi/oauth/token"
+      ? { code: "0000", data: { accessToken: "fixture-" + ++tokens, expires: 3_600 } }
+      : req.headers.authorization === "Bearer fixture-1" ? { code: "2003" }
+      : { code: "0000", data: { list: available ? [{
+        orderNo: "STAGING-ORDER", channelOrderNo: unit.providerReference, productCode: unit.orderItem.productCodeSnapshot,
+        orderStatus: "NOTACTIVE", profileStatus: "nodownload", qrCode: "LPA:1$mock-esim.invalid$" + unit.idempotencyKey,
+        cardInfo: { iccid: "89000000000000999999" },
+      }] : [] } };
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify(result));
+  });
+  upstream.listen(0, "127.0.0.1");
+  await once(upstream, "listening");
+  t.after(() => { upstream.close(); });
+  const address = upstream.address();
+  assert.ok(address && typeof address !== "string");
+  const config = { ESIM_PROVIDER_BASE_URL: `http://127.0.0.1:${address.port}/openapi`,
+    ESIM_PROVIDER_ACCOUNT_ID: "fixture-account", ESIM_PROVIDER_SECRET: "fixture-secret" };
+  for (const [key, value] of Object.entries(config)) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    t.after(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+  }
+
+  await prisma.mockProviderPurchase.delete({ where: { idempotencyKey: unit.idempotencyKey } });
+  await prisma.esimUnit.update({ where: { id: unit.id }, data: {
+    providerOrderNo: null, submittedAt: new Date(Date.now() - 31_000),
+  } });
+  const pendingReview = await waitFor(readUnit, row => row.providerReviewReason === "NOT_FOUND");
+  assert.equal(pendingReview.procurementState, "WAITING_PROVIDER");
+  assert.equal(pendingReview.lpaPayload, null);
+  const reviewPath = "/purchases/review/" + unit.idempotencyKey;
+  await request(app, reviewPath, checkoutToken, 401);
+  const review = await request<{ providerReviewReason: string; inboxPending: boolean }>(app, reviewPath, adminToken, 200);
+  assert.equal(review.providerReviewReason, "NOT_FOUND");
+  assert.equal(review.inboxPending, false);
+  assert.deepEqual(calls.slice(0, 4).map(call => [call.url, call.auth]), [
+    ["/openapi/oauth/token", undefined], ["/openapi/eSIMApi/v2/order/orders", "Bearer fixture-1"],
+    ["/openapi/oauth/token", undefined], ["/openapi/eSIMApi/v2/order/orders", "Bearer fixture-2"],
+  ]);
+  assert.deepEqual(calls[3].body, { channelOrderNo: unit.providerReference });
+
+  available = true;
+  await prisma.esimUnit.update({ where: { id: unit.id }, data: { providerCheckAfter: null, providerOrderNo: "STAGING-ORDER" } });
+  const issued = await waitFor(readUnit, row => row.procurementState === "ISSUED");
+  assert.equal(issued.idempotencyKey, pending.idempotencyKey);
+  assert.deepEqual(issued.providerReviewOpenedAt, pendingReview.providerReviewOpenedAt);
+  assert.ok(issued.providerReviewResolvedAt);
+  assert.deepEqual(calls[4].body, { orderNo: "STAGING-ORDER" });
+  assert.equal(tokens, 2);
+});
+
+test("provider retries recover from an inbox write failure and a connection lost before the ACK", async t => {
+  const { app, readUnit, pending, expectedLpa, payload } = await prepareProviderCallback(t);
+  const inbox = purchaseTestHooks(app);
+  const append = inbox.appendInboxEvent.bind(inbox);
+  let received = 0;
+  let saved = false;
+  let allowReply!: () => void;
+  const pausedReply = new Promise<void>(resolve => { allowReply = resolve; });
+  t.mock.method(inbox, "appendInboxEvent", async (event: Parameters<typeof append>[0]) => {
+    const attempt = ++received;
+    if (attempt === 1) throw new Error("Simulated inbox write failure");
+    await append(event);
+    if (attempt === 2) {
+      saved = true;
+      await pausedReply;
+    }
+  });
+  await request(app, "/purchases/provider-webhook", checkoutToken, 503, payload);
+  const health = await request<{ webhook503SinceStart: number; alerts: string[] }>(app, "/purchases/inbox/health", adminToken, 503);
+  assert.equal(health.webhook503SinceStart, 1);
+  assert.ok(health.alerts.includes("RECENT_ACK_FAILURE"));
+  assert.equal((await readUnit()).procurementState, "WAITING_PROVIDER");
+  assert.equal(await inbox.hasPendingInboxResult(pending.idempotencyKey), false);
+
+  const connection = new AbortController();
+  const interrupted = fetch((await app.getUrl()) + "/purchases/provider-webhook", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload), signal: connection.signal,
+  });
+  try {
+    await waitFor(async () => saved, done => done);
+    connection.abort();
+    await assert.rejects(interrupted, { name: "AbortError" });
+  } finally {
+    connection.abort();
+    allowReply();
+  }
+
+  const issued = await waitFor(readUnit, row => row.procurementState === "ISSUED");
+  assert.deepEqual(await sendAndProcessWebhook(app, payload), { code: "0000", msg: "success" });
+  assert.deepEqual(await readUnit(), issued);
+  assert.equal(issued.lpaPayload, expectedLpa);
+  assert.equal(await prisma.mockProviderPurchase.count({ where: { idempotencyKey: pending.idempotencyKey } }), 1);
+});
+
+test("the webhook inbox survives process kills before and after the business commit", { timeout: 25_000 }, async t => {
+  const { app, readUnit, pending, order, buyerToken, expectedLpa, payload } = await prepareProviderCallback(t);
+  await app.get(PurchaseService).onModuleDestroy();
+  const inbox = purchaseTestHooks(app);
+  const launch = async (pauseBeforeDelete = false) => {
+    const script = `
+      require("reflect-metadata");
+      const { NestFactory } = require("@nestjs/core");
+      const { AppModule } = require("./dist-tools/src/app.module.js");
+      const { PurchaseService } = require("./dist-tools/src/purchase/purchase.service.js");
+      (async () => {
+        const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+        if (${pauseBeforeDelete}) {
+          app.get(PurchaseService).completeInboxEvent = () => new Promise(() => {});
+        }
+        await app.listen(0, "127.0.0.1");
+        process.send(await app.getUrl());
+      })().catch(error => { console.error(error); process.exit(1); });
+    `;
+    const child = spawn(process.execPath, ["-e", script], { cwd: projectRoot, stdio: ["ignore", "ignore", "inherit", "ipc"] });
+    const exited = once(child, "exit");
+    const kill = async () => {
+      child.kill("SIGKILL");
+      return exited;
+    };
+    t.after(kill);
+    const [url] = await once(child, "message", { signal: AbortSignal.timeout(5_000) });
+    assert.equal(typeof url, "string");
+    return { url: url as string, kill };
+  };
+  const send = async (origin: string) => {
+    const response = await fetch(origin + "/purchases/provider-webhook", {
+      method: "POST", headers: { "content-type": "application/json", connection: "close" },
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(5_000),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { code: "0000", msg: "success" });
+  };
+
+  const first = await launch();
+  let locked = false;
+  let unlock!: () => void;
+  const held = new Promise<void>(resolve => { unlock = resolve; });
+  const writer = prisma.$transaction(async tx => {
+    await tx.$executeRaw`UPDATE "PricingConfig" SET "id" = "id" WHERE "id" = 'default'`;
+    locked = true;
+    await held;
+  }, { timeout: 10_000 });
+  try {
+    await waitFor(async () => locked, ready => ready);
+    await send(first.url);
+    assert.deepEqual(await first.kill(), [null, "SIGKILL"]);
+    assert.ok(await inbox.hasPendingInboxResult(pending.idempotencyKey));
+    assert.equal((await readUnit()).procurementState, "WAITING_PROVIDER");
+  } finally {
+    unlock();
+    await writer;
+  }
+
+  const second = await launch(true);
+  const issued = await waitFor(readUnit, row => row.procurementState === "ISSUED");
+  assert.equal(issued.lpaPayload, expectedLpa);
+  assert.ok(await inbox.hasPendingInboxResult(pending.idempotencyKey));
+  assert.deepEqual(await second.kill(), [null, "SIGKILL"]);
+
+  const third = await launch();
+  await waitFor(() => inbox.hasPendingInboxResult(pending.idempotencyKey), pending => !pending);
+  await Promise.all([send(third.url), send(third.url), send(third.url)]);
+  await waitFor(() => inbox.hasPendingInboxResult(pending.idempotencyKey), pending => !pending);
+  assert.deepEqual(await readUnit(), issued);
+  assert.equal(await prisma.mockProviderPurchase.count({ where: { idempotencyKey: pending.idempotencyKey } }), 1);
+  const response = await fetch(third.url + `/orders/website/${order.id}`, {
+    headers: { authorization: "Bearer " + buyerToken }, signal: AbortSignal.timeout(5_000),
+  });
+  assert.equal(response.status, 200);
+  const delivered = await response.json() as OrdersBuyerOrder;
+  assert.deepEqual(delivered.items[0].units.map(row => row.lpa), [expectedLpa]);
+  t.diagnostic("First restart applied the saved callback without a repost. Second restart and three concurrent replays preserved one purchase and one LPA.");
+});
+
+for (const [slug, channel] of [["website", "WEBSITE"], ["shopee", "SHOPEE_MY"], ["lazada", "LAZADA_MY"]] as const) {
+  test(slug + " restores delivery after refund rejection or withdrawal and keeps a paid refund revoked", async t => {
+    const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+    t.after(() => app.close());
+    await app.listen(0, "127.0.0.1");
+    const variant = await prisma.listingDetail.findFirstOrThrow({ where: { channel, productCode: demoProductCode } });
+    const buyerToken = randomUUID();
+    const externalOrderId = randomUUID();
+    const base = "/orders/" + slug;
+    const fixture = slug === "website" ? {
+      checkoutId: externalOrderId, buyerToken, paidAmountMyr: variant.confirmedPriceMyr!.toFixed(2),
+      items: [{ sellerSku: variant.sellerSku, quantity: 1 }],
+    } : {
+      ...(slug === "shopee" ? shopeeOrderFixture(externalOrderId, variant.sellerSku, true) :
+        lazadaOrderFixture(externalOrderId, variant.sellerSku, true)), buyerToken,
+    };
+    const order = await request<{ id: string }>(app, base, checkoutToken, 200, fixture);
+    const deliveryPath = base + (slug === "website" ? `/${order.id}` : `/${externalOrderId}/delivery`);
+    const read = () => request<OrdersBuyerOrder>(app, deliveryPath, buyerToken, 200);
+    const issued = await waitFor(read, view => view.items.every(item => item.units.every(row => row.procurementState === "ISSUED")));
+    const unit = issued.items[0].units[0];
+    assert.ok(unit.lpa);
+    const stored = await prisma.esimUnit.findUniqueOrThrow({ where: { id: unit.id }, include: { orderItem: true } });
+    const readUnit = async () => (await read()).items.flatMap(item => item.units).find(row => row.id === unit.id)!;
+    const refundPath = base + "/refunds";
+    const refundAmount = stored.orderItem.unitPriceMyr.toFixed(2);
+
+    const notice = (requestId: string, state: "REQUESTED" | "PAID" | "REJECTED" | "WITHDRAWN") => {
+      if (slug === "website") return { orderId: order.id, requestId, unitId: unit.id };
+      const fixture = marketplaceRefundFixture(
+        slug, externalOrderId, stored.orderItem.externalLineId, requestId, state === "PAID", refundAmount, unit.id,
+      );
+      if (state === "REJECTED" || state === "WITHDRAWN") {
+        if ("returnDetail" in fixture) fixture.returnDetail.response.status = state === "REJECTED" ? "REJECTED" : "CANCELLED";
+        else fixture.notification.data.reverse_status = state === "REJECTED" ? "REFUND_REJECTED" : "REFUND_CANCELLED";
+      }
+      return fixture;
+    };
+    const askRefund = (requestId: string) => request<{ id: string; state: string }>(
+      app, refundPath, slug === "website" ? buyerToken : checkoutToken, 200, notice(requestId, "REQUESTED"),
+    );
+    const pay = (id: string, requestId: string, status: number) => request<{ state: string }>(
+      app, slug === "website" ? `${refundPath}/${id}/complete` : refundPath,
+      checkoutToken, status, slug === "website" ? {} : notice(requestId, "PAID"),
+    );
+    const release = (id: string, requestId: string, decision: "REJECTED" | "WITHDRAWN") => request<{ state: string }>(
+      app, slug === "website" ? `${refundPath}/${id}/${decision === "REJECTED" ? "reject" : "withdraw"}` : refundPath,
+      slug === "website" && decision === "WITHDRAWN" ? buyerToken : checkoutToken, 200,
+      slug === "website" ? {} : notice(requestId, decision),
+    );
+
+    const closed: { id: string; requestId: string; decision: "REJECTED" | "WITHDRAWN" }[] = [];
+    for (const decision of ["REJECTED", "WITHDRAWN"] as const) {
+      const requestId = randomUUID();
+      const pending = await askRefund(requestId);
+      assert.equal(pending.state, "REQUESTED");
+      const held = await readUnit();
+      assert.equal(held.qrAccessState, "HELD");
+      assert.equal(held.lpa, undefined);
+      if (slug === "website") {
+        await request(app, `${refundPath}/${pending.id}/withdraw`, randomUUID(), 404, {});
+        await request(app, `${refundPath}/${pending.id}/reject`, buyerToken, 401, {});
+      }
+      assert.equal((await release(pending.id, requestId, decision)).state, decision);
+      assert.equal((await askRefund(requestId)).state, decision);
+      await pay(pending.id, requestId, 409);
+      assert.deepEqual(await readUnit(), unit);
+      closed.push({ id: pending.id, requestId, decision });
+    }
+
+    const requestId = randomUUID();
+    const pending = await askRefund(requestId);
+    for (const previous of closed) {
+      assert.equal((await release(previous.id, previous.requestId, previous.decision)).state, previous.decision);
+      assert.equal((await readUnit()).qrAccessState, "HELD");
+    }
+    assert.equal((await pay(pending.id, requestId, 200)).state, "PAID");
+    assert.equal((await release(pending.id, requestId, "WITHDRAWN")).state, "PAID");
+    const revoked = await readUnit();
+    assert.equal(revoked.qrAccessState, "REVOKED");
+    assert.equal(revoked.lpa, undefined);
+    assert.equal(await prisma.refundUnit.count({ where: { esimUnitId: unit.id } }), 3);
+    const profit = await request<ProfitView>(app, "/profits/" + order.id, adminToken, 200);
+    assert.equal(profit.unconfirmedProviderCreditCount, 1);
+  });
+}
 
 test("user bootstrap preserves a nonempty table even without an admin username", async () => {
   const service = new UserService(prisma as import("../src/database/prisma.service").PrismaService);

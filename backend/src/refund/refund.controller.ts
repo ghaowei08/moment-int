@@ -21,6 +21,19 @@ export class RefundController {
     return this.refunds.completeWebsiteRefund(refundId, body);
   }
 
+  @Post("orders/website/refunds/:refundId/reject")
+  @HttpCode(200)
+  @UseGuards(CheckoutGuard)
+  rejectRefund(@Param("refundId") refundId: string) {
+    return this.refunds.rejectWebsiteRefund(refundId);
+  }
+
+  @Post("orders/website/refunds/:refundId/withdraw")
+  @HttpCode(200)
+  withdrawRefund(@Param("refundId") refundId: string, @Headers("authorization") auth: string | undefined) {
+    return this.refunds.withdrawWebsiteRefund(refundId, auth);
+  }
+
   @Patch("refunds/:refundId/provider-credit")
   @RequirePermission(refundRecordProviderCreditPermission)
   recordProviderCredit(@Param("refundId") refundId: string, @Body() body: unknown) {

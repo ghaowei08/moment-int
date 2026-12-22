@@ -1,5 +1,7 @@
 import type { Channel, Prisma } from "@prisma/client";
 
+export type RefundRelease = "REJECTED" | "WITHDRAWN";
+
 export interface RefundWebsiteRequest {
   channel: "WEBSITE";
   orderId: string;
@@ -15,6 +17,7 @@ export interface RefundMarketplaceRequest {
   externalLineId: string;
   selectedUnitId?: string;
   paidMyr?: Prisma.Decimal;
+  release?: RefundRelease;
 }
 
 export type RefundRequest = RefundWebsiteRequest | RefundMarketplaceRequest;

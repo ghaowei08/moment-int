@@ -1,13 +1,14 @@
 import { Module } from "@nestjs/common";
 import { DatabaseModule } from "../database/database.module";
-import { PurchaseProviderService } from "./purchase-provider.service";
 import { PurchaseController } from "./purchase.controller";
 import { PurchaseService } from "./purchase.service";
+import { AuthModule } from "../auth/auth.module";
+import { SettlementModule } from "../settlement/settlement.module";
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, AuthModule, SettlementModule],
   controllers: [PurchaseController],
-  providers: [PurchaseService, PurchaseProviderService],
+  providers: [PurchaseService],
   exports: [PurchaseService],
 })
 export class PurchaseModule {}

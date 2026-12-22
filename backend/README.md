@@ -88,9 +88,15 @@ All three sales channels use the same purchase flow. `POST /purchases/provider-w
 
 The create response acknowledges receipt. The `eventType = 1` result matches one eSIM by its idempotency key and checks the order references when provided. `0000` stores the provider order number, ICCID and LPA. A failure such as `5044` stores the provider code and message on that eSIM and leaves it without an LPA. Buyer order reads expose the purchase state. The provider error details stay in the database.
 
-A lost create response leaves the eSIM pending for a retry with the original idempotency key. A result received while create is still in progress can settle the eSIM immediately. Late acknowledgements and duplicate results preserve the terminal state. Verified order results for unmatched units are stored for processing if the worker later finds the matching key. The HTTP webhook returns `{"code":"0000","msg":"success"}` for accepted events.
+A lost create response leaves the eSIM pending for a retry with the original idempotency key. The HTTP webhook returns `{"code":"0000","msg":"success"}` after saving the verified event to `prisma/provider-webhook-inbox.db`. The inbox uses a separate SQLite file with full synchronization, so the ACK can complete while the business database is write-locked. If the inbox write fails, the endpoint returns `503` for provider retry.
+
+The worker applies purchase results by the original idempotency key and deletes inbox records after the business transaction commits. A process restart can replay an unfinished record. Late acknowledgements and duplicate results preserve the terminal state. Verified order results for unmatched units are stored for processing if the worker later finds the matching key. Keep the `prisma/` directory on persistent storage, including the inbox database and its SQLite WAL sidecar.
 
 Signed profile events (`eventType = 4`) record installation, and signed order-status events (`eventType = 5`) record evidence of non-activation, activation or use for matching eSIMs. Replayed or out-of-order status events cannot erase evidence that a card was installed, activated or used.
+
+Set `ESIM_PROVIDER_BASE_URL`, `ESIM_PROVIDER_ACCOUNT_ID`, and `ESIM_PROVIDER_SECRET` to enable HTTP lookup for non-mock purchases awaiting a result. The worker looks up the known provider order number or our channel order number, validates the matching identifiers and delivery fields, and applies eligible results under the original purchase key. Missing, conflicting, or unavailable results stay pending for review. The demo purchase adapter still submits mock purchases.
+
+Administrators can inspect a purchase at `GET /purchases/review/{idempotencyKey}`. It shows the provider review reason and timestamps, any pending inbox entry, and the current settlement revision and refund discrepancy. Update settlement evidence through the existing settlement endpoint. `GET /purchases/inbox/health` exposes the queue size, oldest pending age, retrying entries, and this process's webhook 503 counter. It returns 503 for a backlog at least 60 seconds old, active retries, or a webhook storage failure in the last 60 seconds.
 
 ## Record a supplier refund
 

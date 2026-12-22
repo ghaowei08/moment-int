@@ -9,7 +9,7 @@ const zero = new Prisma.Decimal(0);
 
 export const profitUnitSelect = {
   id: true, procurementState: true, costUsdSnapshot: true, fxUsdToMyr: true,
-  refund: { select: { providerCreditUsd: true } },
+  refunds: { select: { buyerRefundState: true, providerCreditUsd: true } },
 } satisfies Prisma.EsimUnitSelect;
 
 function toMyr(amountUsd: Prisma.Decimal, rate: Prisma.Decimal): Prisma.Decimal {
@@ -52,8 +52,11 @@ export class ProfitService {
       else pending.add(unit.procurementState === "ISSUED" ? "MISSING_PURCHASE_SNAPSHOT" : "PROCUREMENT_PENDING");
       if (unitCost !== null) purchaseCost = purchaseCost.add(unitCost);
 
-      const creditUsd = unit.refund?.providerCreditUsd ?? null;
-      if (unit.refund && creditUsd === null) unconfirmedProviderCreditCount++;
+      let creditUsd: Prisma.Decimal | null = null;
+      for (const refund of unit.refunds) {
+        if (refund.providerCreditUsd !== null) creditUsd = (creditUsd ?? zero).add(refund.providerCreditUsd);
+        else if (refund.buyerRefundState === "REQUESTED" || refund.buyerRefundState === "PAID") unconfirmedProviderCreditCount++;
+      }
       let unitCredit = null;
       if (creditUsd?.isZero()) unitCredit = zero;
       else if (creditUsd !== null && fx) unitCredit = toMyr(creditUsd, fx);

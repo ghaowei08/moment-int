@@ -1,4 +1,4 @@
-import type { Channel, Prisma, ProcurementState, SettlementSource } from "@prisma/client";
+import type { BuyerRefundState, Channel, Prisma, ProcurementState, SettlementSource } from "@prisma/client";
 import type { SettlementPendingReason } from "./settlement.interface";
 
 export type ProfitPendingReason = "CHANNEL_SETTLEMENT_PENDING" | "PROCUREMENT_PENDING" |
@@ -9,7 +9,7 @@ export interface ProfitUnitInput {
   procurementState: ProcurementState;
   costUsdSnapshot: Prisma.Decimal | null;
   fxUsdToMyr: Prisma.Decimal | null;
-  refund: { providerCreditUsd: Prisma.Decimal | null } | null;
+  refunds: { buyerRefundState: BuyerRefundState; providerCreditUsd: Prisma.Decimal | null }[];
 }
 
 export interface ProfitUnitView {

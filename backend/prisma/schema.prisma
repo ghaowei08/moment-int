@@ -189,6 +189,8 @@ enum EsimUsageState {
 enum BuyerRefundState {
   REQUESTED
   PAID
+  REJECTED
+  WITHDRAWN
 }
 
 enum SettlementSource {
@@ -263,8 +265,12 @@ model EsimUnit {
   costUsdSnapshot   Decimal?
   fxUsdToMyr        Decimal?
   submittedAt       DateTime?
+  providerCheckAfter DateTime?
+  providerReviewReason String?
+  providerReviewOpenedAt DateTime?
+  providerReviewResolvedAt DateTime?
   issuedAt          DateTime?
-  refund            RefundUnit?
+  refunds           RefundUnit[]
 
   @@unique([orderItemId, unitNo])
   @@index([procurementState, qrAccessState])
@@ -285,7 +291,7 @@ model RefundUnit {
   id                String           @id @default(cuid())
   refundCaseId      String           @unique
   refundCase        RefundCase       @relation(fields: [refundCaseId], references: [id])
-  esimUnitId        String           @unique
+  esimUnitId        String
   esimUnit          EsimUnit         @relation(fields: [esimUnitId], references: [id])
   buyerRefundState  BuyerRefundState @default(REQUESTED)
   buyerPaidBackMyr  Decimal?
@@ -293,6 +299,8 @@ model RefundUnit {
   providerCreditUsd Decimal?
   usageStateAtRequest EsimUsageState @default(UNKNOWN)
   usageObservedAtRequest DateTime?
+
+  @@index([esimUnitId])
 }
 
 // Local fake provider storage. The idempotency key simulates the upstream purchase contract.
