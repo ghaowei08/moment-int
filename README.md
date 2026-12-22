@@ -35,7 +35,7 @@ npm ci
 npm run dev
 ```
 
-Open [the public catalogue](http://127.0.0.1:5173/listings). Select one or more plan cards, review the total, and check out with mock payment. Select **Admin login** and use the local demo account `admin` / `password` to open the [profit report](http://127.0.0.1:5173/admin/reports). For other ports, set `PORT` in the backend and `BACKEND_ORIGIN` in `frontend/.env.local`. See the [backend runbook](backend/README.md) and [frontend notes](frontend/README.md) for authentication, API payloads, and deployment behavior.
+Open [the public catalogue](http://127.0.0.1:5173/listings). Select one or more plan cards, review the total, and check out with mock payment. Select **Login** and use the local demo account `admin` / `password` to open the [profit report](http://127.0.0.1:5173/admin/reports). For other ports, set `PORT` in the backend and `BACKEND_ORIGIN` in `frontend/.env.local`. See the [backend runbook](backend/README.md) and [frontend notes](frontend/README.md) for authentication, API payloads, and deployment behavior.
 
 ## Prisma data model
 
