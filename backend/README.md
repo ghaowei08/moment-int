@@ -100,9 +100,9 @@ Signed profile events (`eventType = 4`) record installation, and signed order-st
 
 ## Record a supplier refund
 
-Configure `ADMIN_API_TOKEN` in `.env` and enter it under `admin-token` in Swagger. After the supplier confirms the credit, use `PATCH /refunds/:refundId/provider-credit` with the internal refund ID returned by the Website, Shopee or Lazada refund endpoint. Send `{"providerCreditUsd":"1.25"}` to record USD 1.25, or `{"providerCreditUsd":"0.00"}` when the supplier confirms zero. An unrecorded credit is stored as `null`.
+Call `POST /auth/login` with `{"username":"admin","password":"password"}`. In Swagger, open **Authorize** and paste the returned `token` under `admin-token` (without the `Bearer` prefix). Swagger sends it for all protected admin endpoints. After the supplier confirms the credit, use `PATCH /refunds/:refundId/provider-credit` with the internal refund ID returned by the Website, Shopee or Lazada refund endpoint. Send `{"providerCreditUsd":"1.25"}` to record USD 1.25, or `{"providerCreditUsd":"0.00"}` when the supplier confirms zero. An unrecorded credit is stored as `null`.
 
-`@RequirePermission` applies `PermissionGuard` and declares `refund:record-provider-credit` for this endpoint. The take-home uses `ADMIN_API_TOKEN` as the credential that grants this permission. An invalid credential returns `401`. An authenticated caller without the required permission receives `403`.
+`@RequirePermission` applies `PermissionGuard` and declares `refund:record-provider-credit` for this endpoint. A valid admin login JWT grants this permission. An invalid credential returns `401`. An authenticated caller without the required permission receives `403`.
 
 The amount is the total supplier credit for the selected eSIM. Sending the same amount again keeps the same refund record. Sending a corrected amount replaces the previous value. The supplier credit can be recorded before or after buyer settlement. The admin response shows `providerCreditUsd` alongside `buyerPaidBackMyr`, which is `null` until the buyer refund is confirmed.
 
@@ -129,7 +129,7 @@ References for the fixture fields are the [Shopee order detail reference mirror]
 
 ## Order settlement
 
-Use `GET /settlements/:orderId` to read the settlement and `PUT /settlements/:orderId` to submit evidence. Use the internal order ID and `ADMIN_API_TOKEN`, which grants `settlement:manage`. Submit MYR only. Swagger has one example per channel. Each PUT is a full snapshot with an increasing `revision`. Replaying the same revision and evidence returns the current view. A stale revision or changed evidence under the same revision returns `409`.
+Use `GET /settlements/:orderId` to read the settlement and `PUT /settlements/:orderId` to submit evidence. Use the internal order ID and an admin login JWT, which grants `settlement:manage`. Submit MYR only. Swagger has one example per channel. Each PUT is a full snapshot with an increasing `revision`. Replaying the same revision and evidence returns the current view. A stale revision or changed evidence under the same revision returns `409`.
 
 | Channel | Evidence and net revenue |
 | --- | --- |
@@ -143,7 +143,7 @@ Marketplace fixtures include `includedRefunds` entries with the local marketplac
 
 ## Profit per order
 
-Use `GET /profits/:orderId` with `ADMIN_API_TOKEN` and the internal order ID. The response includes the revenue source, confirmed MYR net revenue, purchase costs, supplier credits, and each eSIM's original USD-to-MYR rate.
+Use `GET /profits/:orderId` with an admin login JWT and the internal order ID. The response includes the revenue source, confirmed MYR net revenue, purchase costs, supplier credits, and each eSIM's original USD-to-MYR rate.
 
 `profitMyr = netRevenueMyr - purchaseCostMyr + providerCreditMyr`. Channel net revenue already accounts for the buyer refund. For each issued eSIM, convert the stored purchase cost and confirmed supplier credit independently with that unit's purchase FX. Round each conversion to MYR cents, half up, then sum the order. A refund can revoke QR access while the issued eSIM still contributes its purchase cost.
 
@@ -159,8 +159,8 @@ The HTTP tests reconcile the following sample orders. Each purchased three eSIMs
 
 ## Admin sign-in and reports
 
-At startup, the local backend creates an `admin` account if it is missing. Local demo credentials are `admin` and `password`. Set `ADMIN_BOOTSTRAP_PASSWORD` to a distinct password of at least 12 characters to initialize a real account or replace the demo password. Later startups preserve an existing configured account. Production disables demo sign-in, requires `ADMIN_JWT_SECRET` with at least 32 bytes, and should serve the API over HTTPS. Passwords are stored as salted scrypt hashes. [Password storage guidance](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html)
+At startup, `UserService` checks the `users` table. If it is empty, it creates username `admin` with password `password`. A nonempty table is preserved, even if it has no `admin` account. The migration preserves existing users and sessions. Passwords are stored as salted scrypt hashes. Production requires `JWT_SECRET` with at least 32 bytes.
 
-`POST /auth/login` returns `token`, `expiresAt`, `refreshToken`, and `refreshExpiresAt`. Send the JWT access token as `Authorization: Bearer <token>` for `GET /auth/session` and protected APIs. `POST /auth/refresh` takes `Authorization: Bearer <refreshToken>` and replaces both tokens. `POST /auth/logout` takes the same refresh credential and revokes the login. The access token lasts 15 minutes by default (`ADMIN_ACCESS_TOKEN_SECONDS`). The login expires after eight hours, and refresh-token reuse revokes that login. [Refresh token rotation](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)
+`POST /auth/login` returns `token`, `expiresAt`, `refreshToken`, and `refreshExpiresAt`. Send the JWT access token as `Authorization: Bearer <token>` for `GET /auth/session` and protected APIs. `POST /auth/refresh` takes `Authorization: Bearer <refreshToken>` and replaces both tokens. `POST /auth/logout` takes the same refresh credential and revokes the login. The access token lifetime is fixed at one hour, capped by the remaining login session lifetime. The login expires after eight hours, and refresh-token reuse revokes that login. [Refresh token rotation](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)
 
-`GET /reports/profit?from=YYYY-MM-DD&to=YYYY-MM-DD` requires the report permission and defaults to the last 30 Malaysia calendar days. The dates are inclusive. The report sums available order profit by channel and MYT payment day, and counts orders with pending profit separately. The existing server API token can also authenticate report requests.
+`GET /reports/profit?from=YYYY-MM-DD&to=YYYY-MM-DD` requires the report permission and defaults to the last 30 Malaysia calendar days. The dates are inclusive. The report sums available order profit by channel and MYT payment day, and counts orders with pending profit separately. Use the admin login JWT to authenticate report requests.

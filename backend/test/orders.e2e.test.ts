@@ -12,6 +12,7 @@ import { NestFactory } from "@nestjs/core";
 import { JwtService } from "@nestjs/jwt";
 import { PrismaClient, type EsimUnit, type Order } from "@prisma/client";
 import { AppModule } from "../src/app.module";
+import { UserService } from "../src/user/user.service";
 import { AuthService } from "../src/auth/auth.service";
 import type { AuthAccessClaims, AuthTokens } from "../src/interface/auth.interface";
 import { ProductService } from "../src/product/product.service";
@@ -58,9 +59,7 @@ before(async () => {
     .replace('"file:./dev.db"', JSON.stringify(databaseUrl)));
   cpSync(join(projectRoot, "prisma/migrations"), join(tempDirectory, "migrations"), { recursive: true });
   process.env.WEBSITE_CHECKOUT_TOKEN = checkoutToken;
-  process.env.ADMIN_API_TOKEN = adminToken;
   process.env.NODE_ENV = "test";
-  delete process.env.ADMIN_BOOTSTRAP_PASSWORD;
   process.env.ESIM_PROVIDER_WEBHOOK_SECRET = providerSecret;
   execFileSync(process.execPath, [join(projectRoot, "node_modules/prisma/build/index.js"), "migrate", "deploy", "--schema", schemaPath], {
     cwd: projectRoot, env: process.env, stdio: "pipe",
@@ -91,10 +90,25 @@ test("migrates and seeds 570 products twice without changing existing IDs", asyn
   t.diagnostic("570 provider products, 56 listings, 1710 variants. Second seed inserted 0 and preserved all IDs.");
 });
 
+const adminTokens = new WeakMap<INestApplication, string>();
+
 async function request<T>(
   app: INestApplication, path: string, token: string, status: number, body?: unknown,
   method = body === undefined ? "GET" : "POST",
 ): Promise<T> {
+  if (token === adminToken) {
+    let accessToken = adminTokens.get(app);
+    if (!accessToken) {
+      const login = await fetch((await app.getUrl()) + "/auth/login", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ username: "admin", password: "password" }),
+      });
+      assert.equal(login.status, 200);
+      accessToken = ((await login.json()) as AuthTokens).token;
+      adminTokens.set(app, accessToken);
+    }
+    token = accessToken;
+  }
   const response = await fetch((await app.getUrl()) + path, {
     method,
     headers: {
@@ -659,15 +673,17 @@ test("rotating admin Bearer tokens protect and reconcile the daily report", asyn
   const bearer = (token: string) => ({ headers: { authorization: "Bearer " + token } });
   const refresh = (token: string) => fetch(origin + "/auth/refresh", { ...bearer(token), method: "POST" });
 
-  assert.equal(await prisma.authAdmin.count(), 1);
+  assert.equal(await prisma.user.count(), 1);
   assert.equal((await fetch(reportUrl)).status, 401);
+  assert.equal((await fetch(reportUrl, bearer(adminToken))).status, 401);
   assert.equal((await login("incorrect-password")).status, 401);
   const signedIn = await login("password");
   assert.equal(signedIn.status, 200);
   assert.equal(signedIn.headers.get("set-cookie"), null);
   const issued = await signedIn.json() as AuthTokens;
   assert.equal(issued.token.split(".").length, 3);
-  assert.ok(Date.parse(issued.expiresAt) > Date.now());
+  const accessLifetimeMs = Date.parse(issued.expiresAt) - Date.now();
+  assert.ok(accessLifetimeMs > 3_590_000 && accessLifetimeMs <= 3_600_000);
   assert.ok(Date.parse(issued.refreshExpiresAt) > Date.parse(issued.expiresAt));
   assert.equal((await fetch(reportUrl, bearer(issued.refreshToken))).status, 401);
   assert.equal((await refresh(issued.token)).status, 401);
@@ -988,4 +1004,21 @@ test("a persisted provider result is reconciled before the worker can submit a d
   assert.equal(decimalFx.units[0].fxUsdToMyr, "4.123");
   assert.equal(decimalFx.purchaseCostMyr, "54.01");
   assert.equal(decimalFx.profitMyr, "24.59");
+});
+
+
+test("user bootstrap preserves a nonempty table even without an admin username", async () => {
+  const service = new UserService(prisma as import("../src/database/prisma.service").PrismaService);
+  const existing = await prisma.user.findUniqueOrThrow({ where: { username: "admin" } });
+  await prisma.user.update({ where: { id: existing.id }, data: { username: "operator" } });
+  try {
+    await service.onModuleInit();
+    assert.equal(await prisma.user.count(), 1);
+    assert.equal(await prisma.user.findUnique({ where: { username: "admin" } }), null);
+    const preserved = await prisma.user.findUniqueOrThrow({ where: { id: existing.id } });
+    assert.equal(preserved.passwordHash, existing.passwordHash);
+    assert.equal(preserved.passwordSalt, existing.passwordSalt);
+  } finally {
+    await prisma.user.update({ where: { id: existing.id }, data: { username: "admin" } });
+  }
 });

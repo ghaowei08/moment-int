@@ -18,7 +18,7 @@ export function setupSwagger(app: INestApplication): void {
       type: "http", scheme: "bearer", description: "Enter the buyerToken supplied when this website order was created.",
     }, buyerBearer)
     .addBearerAuth({
-      type: "http", scheme: "bearer", description: "Enter the admin access JWT, or ADMIN_API_TOKEN for trusted scripts.",
+      type: "http", scheme: "bearer", description: "Call POST /auth/login, then paste the returned token here. It applies to all admin endpoints.",
     }, adminBearer)
     .addBearerAuth({
       type: "http", scheme: "bearer", description: "Enter the current admin refresh token for refresh or logout.",

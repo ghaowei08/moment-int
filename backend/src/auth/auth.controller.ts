@@ -14,7 +14,7 @@ export class AuthController {
   @ApiOperation({ summary: "Sign in to the admin portal" })
   @ApiBody({ schema: {
     type: "object", required: ["username", "password"],
-    properties: { username: { type: "string" }, password: { type: "string", format: "password" } },
+    properties: { username: { type: "string", example: "admin" }, password: { type: "string", format: "password", example: "password" } },
   } })
   login(@Body() body: unknown) {
     return this.auth.login(body);

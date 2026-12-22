@@ -1,7 +1,8 @@
-import { Injectable, OnModuleInit, UnauthorizedException } from "@nestjs/common";
+import { Injectable, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import type { AuthSession } from "@prisma/client";
-import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { hashPassword } from "../user/password";
 import { bodyObject } from "../common/validation";
 import { PrismaService } from "../database/prisma.service";
 import type { AuthAccessClaims, AuthPrincipal, AuthTokens } from "../interface/auth.interface";
@@ -11,62 +12,21 @@ export const settlementManagePermission = "settlement:manage";
 export const profitReadPermission = "profit:read";
 export const reportReadPermission = "report:read";
 
-const adminUsername = "admin";
-const demoPassword = "password";
 const sessionDurationMs = 8 * 60 * 60 * 1000;
 
-function hashPassword(password: string, salt: string): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    scrypt(password, salt, 64, { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 }, (error, key) => {
-      if (error) reject(error);
-      else resolve(key);
-    });
-  });
-}
-
 @Injectable()
-export class AuthService implements OnModuleInit {
-  private accessLifetimeSeconds = 900;
+export class AuthService {
+  private readonly accessLifetimeSeconds = 60 * 60;
 
   constructor(private readonly prisma: PrismaService, private readonly jwt: JwtService) {}
 
-  async onModuleInit(): Promise<void> {
-    const accessLifetimeSeconds = Number(process.env.ADMIN_ACCESS_TOKEN_SECONDS || "900");
-    if (!Number.isInteger(accessLifetimeSeconds) || accessLifetimeSeconds < 30 || accessLifetimeSeconds > 3600) {
-      throw new Error("ADMIN_ACCESS_TOKEN_SECONDS must be an integer between 30 and 3600");
-    }
-    this.accessLifetimeSeconds = accessLifetimeSeconds;
-    const configured = process.env.ADMIN_BOOTSTRAP_PASSWORD;
-    if (configured && (configured.length < 12 || configured.length > 1024)) {
-      throw new Error("ADMIN_BOOTSTRAP_PASSWORD must be between 12 and 1024 characters");
-    }
-    const demo = !configured;
-    if (demo && process.env.NODE_ENV === "production") return;
-
-    const existing = await this.prisma.authAdmin.findUnique({ where: { username: adminUsername } });
-    if (existing && (!existing.demo || demo)) return;
-    const passwordSalt = randomBytes(16).toString("hex");
-    const passwordHash = (await hashPassword(configured || demoPassword, passwordSalt)).toString("hex");
-    await this.prisma.withTransaction(async tx => {
-      const admin = await tx.authAdmin.upsert({
-        where: { username: adminUsername },
-        create: { username: adminUsername, passwordSalt, passwordHash, demo },
-        update: {},
-      });
-      if (admin.demo && !demo) {
-        await tx.authAdmin.update({ where: { id: admin.id }, data: { passwordSalt, passwordHash, demo } });
-        await tx.authSession.deleteMany({ where: { adminId: admin.id } });
-      }
-    });
-  }
-
   async login(input: unknown): Promise<AuthTokens> {
     const { username, password } = bodyObject(input);
-    if (username !== adminUsername || typeof password !== "string" || password.length < 1 || password.length > 1024) {
+    if (typeof username !== "string" || username.length === 0 || typeof password !== "string" || password.length < 1 || password.length > 1024) {
       throw new UnauthorizedException("Invalid username or password");
     }
-    const admin = await this.prisma.authAdmin.findUnique({ where: { username } });
-    if (!admin || (admin.demo && process.env.NODE_ENV === "production") ||
+    const admin = await this.prisma.user.findUnique({ where: { username } });
+    if (!admin ||
         !timingSafeEqual(await hashPassword(password, admin.passwordSalt), Buffer.from(admin.passwordHash, "hex"))) {
       throw new UnauthorizedException("Invalid username or password");
     }
@@ -74,7 +34,7 @@ export class AuthService implements OnModuleInit {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + sessionDurationMs);
     const session = await this.prisma.withTransaction(async tx => {
-      const current = await tx.authAdmin.findUnique({ where: { id: admin.id }, select: { passwordHash: true } });
+      const current = await tx.user.findUnique({ where: { id: admin.id }, select: { passwordHash: true } });
       if (current?.passwordHash !== admin.passwordHash) throw new UnauthorizedException("Invalid username or password");
       await tx.authSession.deleteMany({ where: { expiresAt: { lte: now } } });
       return tx.authSession.create({ data: {
@@ -91,7 +51,7 @@ export class AuthService implements OnModuleInit {
     const session = await this.prisma.withTransaction(async tx => {
       const now = new Date();
       const previous = await tx.authRefreshToken.findUnique({
-        where: { tokenHash }, include: { session: { include: { admin: { select: { demo: true } } } } },
+        where: { tokenHash }, include: { session: true },
       });
       if (!previous || !this.activeSession(previous.session, now)) return null;
       if (previous.usedAt !== null) {
@@ -131,7 +91,7 @@ export class AuthService implements OnModuleInit {
 
   async getPermissions(header: string | undefined): Promise<readonly string[]> {
     const token = this.bearerToken(header);
-    if (!this.matchesToken(token, process.env.ADMIN_API_TOKEN)) await this.readAccessPrincipal(token);
+    await this.readAccessPrincipal(token);
     return [refundRecordProviderCreditPermission, settlementManagePermission, profitReadPermission, reportReadPermission];
   }
 
@@ -152,7 +112,7 @@ export class AuthService implements OnModuleInit {
       throw new UnauthorizedException("Invalid access token");
     }
     const session = await this.prisma.authSession.findUnique({
-      where: { id: claims.sid }, include: { admin: { select: { username: true, demo: true } } },
+      where: { id: claims.sid }, include: { admin: { select: { username: true } } },
     });
     if (!session || session.adminId !== claims.sub || !this.activeSession(session, new Date())) {
       throw new UnauthorizedException("Admin session is invalid or expired");
@@ -160,8 +120,8 @@ export class AuthService implements OnModuleInit {
     return { username: session.admin.username };
   }
 
-  private activeSession(session: AuthSession & { admin: { demo: boolean } }, now: Date): boolean {
-    return session.revokedAt === null && session.expiresAt > now && !(session.admin.demo && process.env.NODE_ENV === "production");
+  private activeSession(session: AuthSession, now: Date): boolean {
+    return session.revokedAt === null && session.expiresAt > now;
   }
 
   private refreshTokenHash(header?: string): string {
