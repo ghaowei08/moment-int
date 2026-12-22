@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
-import { Prisma, type Channel } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { PrismaService } from "../database/prisma.service";
-import type { ReportProfitView } from "../interface/report.interface";
+import type { ReportProfitRow, ReportProfitView } from "../interface/report.interface";
 import { profitUnitSelect, ProfitService } from "../profit/profit.service";
 import { SettlementService } from "../settlement/settlement.service";
 
@@ -51,15 +51,16 @@ export class ReportService {
           items: { select: { units: { select: profitUnitSelect } } },
         },
       });
-      const grouped = new Map<string, { day: string; channel: Channel; orders: number; pendingOrders: number; profit: Prisma.Decimal | null }>();
+      const grouped = new Map<string, Omit<ReportProfitRow, "profitMyr"> & { profit: Prisma.Decimal | null }>();
       let total: Prisma.Decimal | null = null;
       let pendingOrders = 0;
       for (const order of orders) {
         const day = businessDay(order.paidAt);
         const key = `${day}:${order.channel}`;
-        const row = grouped.get(key) ?? { day, channel: order.channel, orders: 0, pendingOrders: 0, profit: null };
+        const row = grouped.get(key) ?? { day, channel: order.channel, orders: 0, refundedOrders: 0, pendingOrders: 0, profit: null };
         const { profitMyr } = this.profits.calculate(this.settlement.view(order), order.items.flatMap(item => item.units));
         row.orders++;
+        if (order.refunds.some(({ unit }) => unit?.buyerRefundState === "PAID")) row.refundedOrders++;
         if (profitMyr === null) {
           row.pendingOrders++;
           pendingOrders++;

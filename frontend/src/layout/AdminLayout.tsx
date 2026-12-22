@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Container, LinearProgress, Stack, Typography } from "@mui/material";
+import { Alert, Box, Container, IconButton, LinearProgress, Stack, SvgIcon, Tooltip } from "@mui/material";
 import { useState } from "react";
 import { Navigate, Outlet, useNavigate } from "react-router-dom";
 import { SiteBrand } from "../component/SiteBrand";
@@ -31,10 +31,15 @@ export function AdminLayout() {
         <Container maxWidth="lg" sx={{ py: 1.75 }}>
           <Stack direction="row" gap={1.5} alignItems="center" justifyContent="space-between">
             <SiteBrand />
-            <Stack direction="row" spacing={1} alignItems="center">
-              <Typography color="text.secondary" variant="body2" sx={{ display: { xs: "none", sm: "block" } }}>{session.username}</Typography>
-              <Button onClick={signOut} disabled={signingOut}>Sign out</Button>
-            </Stack>
+            <Tooltip title="Sign out">
+              <span>
+                <IconButton aria-label="Sign out" color="primary" onClick={signOut} disabled={signingOut}>
+                  <SvgIcon>
+                    <path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5m5-12 4 4-4 4m4-4H9" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  </SvgIcon>
+                </IconButton>
+              </span>
+            </Tooltip>
           </Stack>
         </Container>
       </Box>

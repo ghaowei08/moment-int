@@ -5,8 +5,11 @@ import {
 import { useState, type FormEvent } from "react";
 import { useProfitReport } from "../../context/ReportContext";
 import { formatMyr } from "../../helper/money";
+import { channelNames, ReportCharts } from "./ReportCharts";
 
-const channelNames = { WEBSITE: "Website", SHOPEE_MY: "Shopee MY", LAZADA_MY: "Lazada MY" };
+const breakdownRowHeight = 40;
+const visibleBreakdownRows = 15;
+const refundRate = new Intl.NumberFormat("en-MY", { style: "percent", maximumFractionDigits: 1 });
 
 export function ReportsPage() {
   const { data, error, loading, setRange, retry } = useProfitReport();
@@ -48,7 +51,7 @@ export function ReportsPage() {
             {[
               { label: "Confirmed profit", value: data.summary.profitMyr === null ? "—" : formatMyr(data.summary.profitMyr) },
               { label: "Orders", value: data.summary.orders },
-              { label: "Pending profit", value: data.summary.pendingOrders },
+              { label: "Orders pending profit", value: data.summary.pendingOrders },
             ].map(({ label, value }) => (
               <Card key={label} variant="outlined" sx={{ p: 2.5 }}>
                 <Typography color="text.secondary" variant="body2">{label}</Typography>
@@ -57,28 +60,58 @@ export function ReportsPage() {
             ))}
           </Box>
           {data.rows.length > 0 ? (
-            <TableContainer component={Card} variant="outlined">
-              <Table aria-label="Daily profit by channel" sx={{ minWidth: 560 }}>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Date</TableCell><TableCell>Channel</TableCell>
-                    <TableCell align="right">Orders</TableCell><TableCell align="right">Pending</TableCell>
-                    <TableCell align="right">Profit (MYR)</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {data.rows.map(row => (
-                    <TableRow key={`${row.day}:${row.channel}`}>
-                      <TableCell component="th" scope="row">{row.day}</TableCell>
-                      <TableCell>{channelNames[row.channel]}</TableCell>
-                      <TableCell align="right">{row.orders}</TableCell>
-                      <TableCell align="right">{row.pendingOrders}</TableCell>
-                      <TableCell align="right">{row.profitMyr === null ? "—" : formatMyr(row.profitMyr)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+            <>
+              <ReportCharts data={data} />
+              <Card variant="outlined">
+                <Typography component="h2" id="daily-breakdown" fontWeight={650} sx={{ px: 2.5, py: 2 }}>
+                  Daily breakdown
+                </Typography>
+                <TableContainer
+                  role="region"
+                  aria-labelledby="daily-breakdown"
+                  tabIndex={0}
+                  sx={{
+                    maxHeight: (visibleBreakdownRows + 1) * breakdownRowHeight,
+                    overflow: "auto",
+                    "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: "-2px" },
+                  }}
+                >
+                  <Table stickyHeader size="small" aria-label="Daily profit by channel"
+                    sx={{ minWidth: 760, "& .MuiTableRow-root": { height: breakdownRowHeight }, "& .MuiTableCell-root": { whiteSpace: "nowrap" } }}>
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Date</TableCell><TableCell>Channel</TableCell>
+                        <TableCell align="right">Orders</TableCell><TableCell align="right">Refunded</TableCell>
+                        <TableCell align="right">Refund rate</TableCell>
+                        <TableCell align="right">Pending</TableCell>
+                        <TableCell align="right">Profit (MYR)</TableCell>
+                        <TableCell align="right" title="Calculated using orders with confirmed profit">Avg profit per order</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {data.rows.map(row => {
+                        const confirmedOrders = row.orders - row.pendingOrders;
+                        const averageProfit = row.profitMyr !== null && confirmedOrders > 0
+                          ? formatMyr(String(Number(row.profitMyr) / confirmedOrders))
+                          : "—";
+                        return (
+                          <TableRow key={`${row.day}:${row.channel}`}>
+                            <TableCell component="th" scope="row">{row.day}</TableCell>
+                            <TableCell>{channelNames[row.channel]}</TableCell>
+                            <TableCell align="right">{row.orders}</TableCell>
+                            <TableCell align="right">{row.refundedOrders}</TableCell>
+                            <TableCell align="right">{row.orders > 0 ? refundRate.format(row.refundedOrders / row.orders) : "—"}</TableCell>
+                            <TableCell align="right">{row.pendingOrders}</TableCell>
+                            <TableCell align="right">{row.profitMyr === null ? "—" : formatMyr(row.profitMyr)}</TableCell>
+                            <TableCell align="right">{averageProfit}</TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </TableContainer>
+              </Card>
+            </>
           ) : <Alert severity="info">No orders in this date range.</Alert>}
         </>
       )}

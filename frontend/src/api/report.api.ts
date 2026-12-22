@@ -8,6 +8,11 @@ export class ReportApiError extends Error {
 }
 
 export async function readProfitReport({ from, to }: ReportDateRange, signal: AbortSignal): Promise<ReportProfitData> {
+  if (import.meta.env.DEV) {
+    const { mockProfitReport } = await import("./report.mock");
+    return mockProfitReport({ from, to });
+  }
+
   const query = new URLSearchParams();
   if (from) query.set("from", from);
   if (to) query.set("to", to);

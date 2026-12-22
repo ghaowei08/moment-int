@@ -9,6 +9,7 @@ export interface ReportProfitTotals {
 export interface ReportProfitRow extends ReportProfitTotals {
   day: string;
   channel: Channel;
+  refundedOrders: number;
 }
 
 export interface ReportProfitView {

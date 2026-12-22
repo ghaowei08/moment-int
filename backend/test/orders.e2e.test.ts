@@ -139,7 +139,7 @@ async function assertReportedProfit(
   const path = `/reports/profit?from=${day}&to=${day}`;
   const report = await request<ReportProfitView>(app, path, adminToken, 200);
   assert.deepEqual(report.rows.find(row => row.channel === order.channel), {
-    day, channel: order.channel, orders: 1, pendingOrders: profitMyr === null ? 1 : 0, profitMyr,
+    day, channel: order.channel, orders: 1, refundedOrders: 1, pendingOrders: profitMyr === null ? 1 : 0, profitMyr,
   });
 }
 
@@ -766,6 +766,7 @@ test("rotating admin Bearer tokens protect and reconcile the daily report", asyn
   assert.deepEqual(report.rows.map(row => [row.day, row.channel, row.profitMyr]), [
     ["2026-12-21", "LAZADA_MY", "-109.75"], ["2026-12-21", "SHOPEE_MY", "-110.25"], ["2026-12-21", "WEBSITE", "64.30"],
   ]);
+  assert.deepEqual(report.rows.map(row => row.refundedOrders), [1, 1, 1]);
   const priorDay = await fetch(origin + "/reports/profit?from=2026-12-20&to=2026-12-20", auth);
   assert.deepEqual((await priorDay.json() as ReportProfitView).summary, { orders: 0, pendingOrders: 0, profitMyr: null });
   assert.equal((await fetch(origin + "/reports/profit?from=2026-02-31&to=2026-12-21", auth)).status, 400);

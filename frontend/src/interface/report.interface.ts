@@ -13,7 +13,15 @@ export interface ReportProfitData extends Required<ReportDateRange> {
   currency: "MYR";
   timeZone: "Asia/Kuala_Lumpur";
   summary: ReportTotals;
-  rows: (ReportTotals & { day: string; channel: "WEBSITE" | "SHOPEE_MY" | "LAZADA_MY" })[];
+  rows: ReportProfitRow[];
+}
+
+export type ReportChannel = "WEBSITE" | "SHOPEE_MY" | "LAZADA_MY";
+
+export interface ReportProfitRow extends ReportTotals {
+  day: string;
+  channel: ReportChannel;
+  refundedOrders: number;
 }
 
 export interface ReportContextValue {
