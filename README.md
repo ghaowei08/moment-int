@@ -25,7 +25,7 @@ npm run db:seed
 npm start
 ```
 
-`npm ci` generates Prisma Client. The Node command ensures the default SQLite file exists before migration and preserves any existing contents. This avoids a schema engine error observed when Prisma creates the file on Windows. The first seed writes **570 products, 56 listings, and 1,710 variations**. The second seed inserts **zero** products, listings, or variations and preserves the IDs. Open [Swagger UI](http://127.0.0.1:3000/docs) for the API demo. Use `WEBSITE_CHECKOUT_TOKEN` for trusted checkout and marketplace fixtures, the JWT returned by `/auth/login` for administrative API calls, and the order's buyer token for website order access. The optional `ESIM_PROVIDER_WEBHOOK_SECRET` enables signed supplier callbacks.
+`npm ci` generates Prisma Client. The Node command ensures the default SQLite file exists before migration and preserves any existing contents. This avoids a schema engine error observed when Prisma creates the file on Windows. The first seed writes **570 products, 56 listings, and 1,710 variations**. The second seed inserts **zero** products, listings, or variations and preserves the IDs. Open [Swagger UI](http://127.0.0.1:3000/docs) for the API demo. Use `WEBSITE_CHECKOUT_TOKEN` for trusted checkout and marketplace fixtures, the JWT returned by `/auth/login` for administrative API calls (Swagger fills authorization automatically after login), and the order's buyer token for website order access. The optional `ESIM_PROVIDER_WEBHOOK_SECRET` enables signed supplier callbacks.
 
 In a second terminal at the repository root, start the UI.
 

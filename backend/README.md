@@ -100,7 +100,7 @@ Signed profile events (`eventType = 4`) record installation, and signed order-st
 
 ## Record a supplier refund
 
-Call `POST /auth/login` with `{"username":"admin","password":"password"}`. In Swagger, open **Authorize** and paste the returned `token` under `admin-token` (without the `Bearer` prefix). Swagger sends it for all protected admin endpoints. After the supplier confirms the credit, use `PATCH /refunds/:refundId/provider-credit` with the internal refund ID returned by the Website, Shopee or Lazada refund endpoint. Send `{"providerCreditUsd":"1.25"}` to record USD 1.25, or `{"providerCreditUsd":"0.00"}` when the supplier confirms zero. An unrecorded credit is stored as `null`.
+Call `POST /auth/login` with `{"username":"admin","password":"password"}`. Swagger automatically saves the returned access and refresh tokens in its global authorization state. Protected admin endpoints then send the access token; refresh and logout send the refresh token. Successful refresh updates both tokens, and logout clears them. Reloading the page requires signing in again. After the supplier confirms the credit, use `PATCH /refunds/:refundId/provider-credit` with the internal refund ID returned by the Website, Shopee or Lazada refund endpoint. Send `{"providerCreditUsd":"1.25"}` to record USD 1.25, or `{"providerCreditUsd":"0.00"}` when the supplier confirms zero. An unrecorded credit is stored as `null`.
 
 `@RequirePermission` applies `PermissionGuard` and declares `refund:record-provider-credit` for this endpoint. A valid admin login JWT grants this permission. An invalid credential returns `401`. An authenticated caller without the required permission receives `403`.
 

@@ -1,6 +1,8 @@
 import type { INestApplication } from "@nestjs/common";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 
+import { authorizeSwaggerResponse } from "./swagger-auth";
+
 export const checkoutBearer = "checkout-token";
 export const buyerBearer = "buyer-token";
 export const adminBearer = "admin-token";
@@ -18,12 +20,14 @@ export function setupSwagger(app: INestApplication): void {
       type: "http", scheme: "bearer", description: "Enter the buyerToken supplied when this website order was created.",
     }, buyerBearer)
     .addBearerAuth({
-      type: "http", scheme: "bearer", description: "Call POST /auth/login, then paste the returned token here. It applies to all admin endpoints.",
+      type: "http", scheme: "bearer", description: "Call POST /auth/login to authorize all admin endpoints automatically.",
     }, adminBearer)
     .addBearerAuth({
-      type: "http", scheme: "bearer", description: "Enter the current admin refresh token for refresh or logout.",
+      type: "http", scheme: "bearer", description: "Automatically populated after login or refresh. Used for refresh and logout.",
     }, refreshBearer)
     .build();
 
-  SwaggerModule.setup("docs", app, () => SwaggerModule.createDocument(app, config));
+  SwaggerModule.setup("docs", app, () => SwaggerModule.createDocument(app, config), {
+    swaggerOptions: { responseInterceptor: authorizeSwaggerResponse },
+  });
 }
