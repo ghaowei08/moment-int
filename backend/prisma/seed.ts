@@ -1,11 +1,11 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { ProductService } from "../src/product/product.service";
 import { defaultListingDetailPricing, ListingDetailService } from "../src/listing-detail/listing-detail.service";
-import { ListingService } from "../src/listing/listing.service";
+import { createListingReport } from "../src/listing/listing.service";
 
 export async function seedCatalogue(prisma: PrismaClient, input: unknown) {
   const products = new ProductService().parse(input);
-  const report = new ListingService(new ListingDetailService()).createReport(products);
+  const report = createListingReport(new ListingDetailService(), products);
   const seedTime = new Date();
   const plans = report.channels.flatMap(channel => {
     const sequence = new Map<string, number>();

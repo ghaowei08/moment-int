@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { before, test } from "node:test";
 import { ProductService } from "../src/product/product.service";
 import { ListingDetailService } from "../src/listing-detail/listing-detail.service";
-import { ListingService } from "../src/listing/listing.service";
+import { createListingReport } from "../src/listing/listing.service";
 
 const productService = new ProductService();
-const grouping = new ListingService(new ListingDetailService());
+const details = new ListingDetailService();
 let products: ReturnType<ProductService["parse"]>;
 
 before(async () => {
@@ -15,7 +15,7 @@ before(async () => {
 const cents = (value: string) => Number(value.replace(".", ""));
 
 test("groups the full fixture without losing or inventing variations", () => {
-  const report = grouping.createReport(products);
+  const report = createListingReport(details, products);
   assert.equal(report.providerSkuCount, 570);
   assert.deepEqual(report.channels.map(c => [c.channel, c.listingCount, c.skuCount]), [
     ["WEBSITE", 10, 570],
@@ -59,7 +59,7 @@ test("groups the full fixture without losing or inventing variations", () => {
 });
 
 test("preserves Hong Kong and Macau's finite 100GB daily allowance", () => {
-  const report = grouping.createReport(products);
+  const report = createListingReport(details, products);
   const lazada = report.channels.find(c => c.channel === "LAZADA_MY")!;
   const listings = lazada.listings.filter(l => l.destinationKey === "HK+MO" && l.type === "DAILY_PACK");
   assert.deepEqual(listings.map(l => l.skuCount), [60, 60]);
@@ -72,8 +72,8 @@ test("preserves Hong Kong and Macau's finite 100GB daily allowance", () => {
 });
 
 test("generates the same report regardless of catalogue input order", () => {
-  const original = grouping.createReport(products);
-  assert.deepEqual(grouping.createReport([...products].reverse()), original);
+  const original = createListingReport(details, products);
+  assert.deepEqual(createListingReport(details, [...products].reverse()), original);
 });
 
 test("splits Shopee at over 7× on rounded MYR prices", () => {
@@ -81,9 +81,9 @@ test("splits Shopee at over 7× on rounded MYR prices", () => {
   const first = { ...template, code: "first", days: 1, costUsdCents: 100n };
   const second = { ...template, code: "second", days: 2, costUsdCents: 700n };
   const pricing = { markupMultiplier: "1", usdToMyrRate: "1" };
-  assert.equal(grouping.createReport([first, second], pricing).channels[1].listingCount, 1);
+  assert.equal(createListingReport(details, [first, second], pricing).channels[1].listingCount, 1);
   const moreExpensive = { ...second, costUsdCents: 701n };
-  assert.equal(grouping.createReport([first, moreExpensive], pricing).channels[1].listingCount, 2);
+  assert.equal(createListingReport(details, [first, moreExpensive], pricing).channels[1].listingCount, 2);
 });
 
 test("reports conflicting provider products instead of silently picking one", () => {

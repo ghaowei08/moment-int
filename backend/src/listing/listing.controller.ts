@@ -1,5 +1,5 @@
 import { BadRequestException, Controller, Get, Param, Query } from "@nestjs/common";
-import { ListingReadService } from "./listing-read.service";
+import { ListingService } from "./listing.service";
 
 function pageNumber(value: unknown, field: string, fallback: number, maximum: number): number {
   if (value === undefined) return fallback;
@@ -12,7 +12,7 @@ function pageNumber(value: unknown, field: string, fallback: number, maximum: nu
 
 @Controller("listings")
 export class ListingController {
-  constructor(private readonly listings: ListingReadService) {}
+  constructor(private readonly listings: ListingService) {}
 
   @Get()
   list(@Query("page") page: unknown, @Query("pageSize") pageSize: unknown) {

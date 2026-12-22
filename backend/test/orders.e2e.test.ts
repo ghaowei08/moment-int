@@ -25,7 +25,7 @@ import type { PurchaseProviderOrder } from "../src/interface/purchase.interface"
 import type { ReportProfitView } from "../src/interface/report.interface";
 import type { SettlementView } from "../src/interface/settlement.interface";
 import { seedCatalogue } from "../prisma/seed";
-import type { ListingReadService } from "../src/listing/listing-read.service";
+import type { ListingService } from "../src/listing/listing.service";
 
 const demoProductCode = "A-0021-ES-AU-T-ab2-30D/60D-20GB";
 const projectRoot = resolve(__dirname, "../..");
@@ -242,7 +242,7 @@ test("website buys three eSIMs once and refunds just the selected unit", async t
   const catalogOrigin = (await app.getUrl()) + "/listings";
   const plans = await fetch(`${catalogOrigin}/plans?country=CN&type=DAILY_PACK&allowance=1GB_PER_DAY&days=5`);
   assert.equal(plans.status, 200);
-  const filtered = await plans.json() as Awaited<ReturnType<ListingReadService["listPlans"]>>;
+  const filtered = await plans.json() as Awaited<ReturnType<ListingService["listPlans"]>>;
   assert.equal(filtered.total, 1);
   assert.deepEqual(filtered.items.map(({ destination, productType, allowanceKey, days, priceMyr }) =>
     [destination, productType, allowanceKey, days, priceMyr]), [
@@ -251,7 +251,7 @@ test("website buys three eSIMs once and refunds just the selected unit", async t
   assert.ok(filtered.options.days.includes(5));
   const sortedPlans = await fetch(`${catalogOrigin}/plans?country=CN&days=3&pageSize=5&page=2`);
   assert.equal(sortedPlans.status, 200);
-  const sortedPage = await sortedPlans.json() as Awaited<ReturnType<ListingReadService["listPlans"]>>;
+  const sortedPage = await sortedPlans.json() as Awaited<ReturnType<ListingService["listPlans"]>>;
   assert.deepEqual(sortedPage.items.map(plan => plan.allowanceLabel), ["3GB", "5GB", "10GB", "20GB", "30GB"]);
   const noPlans = await fetch(`${catalogOrigin}/plans?country=CN&days=999`);
   assert.equal(noPlans.status, 200);
