@@ -13,10 +13,6 @@ export interface SettlementEvidence {
   details: Prisma.InputJsonObject;
 }
 
-export interface SettlementManager {
-  readEvidence(input: Record<string, unknown>, externalOrderId: string): SettlementEvidence;
-}
-
 export type SettlementOrder = Prisma.OrderGetPayload<{
   include: { settlement: true; refunds: { include: { unit: true } } };
 }>;

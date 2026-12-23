@@ -7,13 +7,13 @@ import {
   settlementRefundList,
 } from "../../../libs/settlement/settlement.validation";
 import { bodyObject, requiredText } from "../../helper/validation";
-import type {
-  SettlementEvidence,
-  SettlementManager,
-} from "../../interface/settlement.interface";
+import type { SettlementEvidence } from "../../interface/settlement.interface";
+import { SettlementManager } from "../../settlement/settlement.manager";
 
 @Injectable()
-export class LazadaSettlementManager implements SettlementManager {
+export class LazadaSettlementManager extends SettlementManager {
+  readonly channel = "LAZADA_MY";
+
   readEvidence(
     input: Record<string, unknown>,
     externalOrderId: string,

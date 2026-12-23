@@ -22,11 +22,11 @@ import { WebsiteSettlementManager } from "../channels/website/website-settlement
 import { bodyObject } from "../helper/validation";
 import { PrismaService } from "../database/prisma.service";
 import type {
-  SettlementManager,
   SettlementOrder,
   SettlementPendingReason,
   SettlementView,
 } from "../interface/settlement.interface";
+import type { SettlementManager } from "./settlement.manager";
 
 const sources: Record<Channel, SettlementSource> = {
   WEBSITE: "WEBSITE_PAYMENT",
@@ -37,12 +37,20 @@ const zero = new Prisma.Decimal(0);
 
 @Injectable()
 export class SettlementService {
+  private readonly managers: Record<Channel, SettlementManager>;
+
   constructor(
     private readonly prisma: PrismaService,
-    private readonly website: WebsiteSettlementManager,
-    private readonly shopee: ShopeeSettlementManager,
-    private readonly lazada: LazadaSettlementManager,
-  ) {}
+    website: WebsiteSettlementManager,
+    shopee: ShopeeSettlementManager,
+    lazada: LazadaSettlementManager,
+  ) {
+    this.managers = {
+      [website.channel]: website,
+      [shopee.channel]: shopee,
+      [lazada.channel]: lazada,
+    };
+  }
 
   async read(orderId: string, tx: Prisma.TransactionClient = this.prisma) {
     return this.view(await this.loadOrder(tx, orderId));
@@ -63,7 +71,7 @@ export class SettlementService {
 
     return this.prisma.withTransaction(async (tx) => {
       const order = await this.loadOrder(tx, orderId);
-      const received = this.manager(order.channel).readEvidence(
+      const received = this.managers[order.channel].readEvidence(
         input,
         order.externalOrderId,
       );
@@ -110,17 +118,6 @@ export class SettlementService {
     });
     if (!order) throw new NotFoundException("Order not found");
     return order;
-  }
-
-  private manager(channel: Channel): SettlementManager {
-    switch (channel) {
-      case "WEBSITE":
-        return this.website;
-      case "SHOPEE_MY":
-        return this.shopee;
-      case "LAZADA_MY":
-        return this.lazada;
-    }
   }
 
   view(
