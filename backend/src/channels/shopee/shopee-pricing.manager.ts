@@ -3,13 +3,18 @@ import type { Prisma } from "@prisma/client";
 import { writeMockMarketplacePrice } from "../../../libs/marketplace/mock-marketplace-price";
 import { PrismaService } from "../../database/prisma.service";
 import type { PricingUpdate } from "../../interface/pricing.interface";
+import { PricingManager } from "../../pricing/pricing.manager";
 import { SHOPEE_PRICE_RATIO_LIMIT } from "./shopee.constants";
 
 @Injectable()
-export class ShopeePricingManager {
-  constructor(private readonly prisma: PrismaService) {}
+export class ShopeePricingManager extends PricingManager {
+  readonly channel = "SHOPEE_MY";
 
-  async validateListing(
+  constructor(private readonly prisma: PrismaService) {
+    super();
+  }
+
+  override async validateListing(
     tx: Prisma.TransactionClient, listingId: string, id: string, candidate: Prisma.Decimal,
   ): Promise<void> {
     const details = await tx.listingDetail.findMany({
@@ -34,6 +39,6 @@ export class ShopeePricingManager {
   }
 
   publish(update: PricingUpdate): Promise<void> {
-    return writeMockMarketplacePrice(this.prisma, "SHOPEE_MY", update);
+    return writeMockMarketplacePrice(this.prisma, this.channel, update);
   }
 }

@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import { Prisma } from "@prisma/client";
+import { Prisma, type Channel } from "@prisma/client";
 import { bodyObject, positiveDecimalUnits } from "../helper/validation";
 import { PrismaService } from "../database/prisma.service";
 import type {
@@ -14,15 +14,24 @@ import type {
 import { LazadaPricingManager } from "../channels/lazada/lazada-pricing.manager";
 import { ShopeePricingManager } from "../channels/shopee/shopee-pricing.manager";
 import { WebsitePricingManager } from "../channels/website/website-pricing.manager";
+import type { PricingManager } from "./pricing.manager";
 
 @Injectable()
 export class PricingService {
+  private readonly managers: Record<Channel, PricingManager>;
+
   constructor(
     private readonly prisma: PrismaService,
-    private readonly website: WebsitePricingManager,
-    private readonly shopee: ShopeePricingManager,
-    private readonly lazada: LazadaPricingManager,
-  ) {}
+    website: WebsitePricingManager,
+    shopee: ShopeePricingManager,
+    lazada: LazadaPricingManager,
+  ) {
+    this.managers = {
+      [website.channel]: website,
+      [shopee.channel]: shopee,
+      [lazada.channel]: lazada,
+    };
+  }
 
   async read(id: string): Promise<PricingDetailView> {
     const detail = await this.prisma.listingDetail.findUnique({
@@ -98,8 +107,8 @@ export class PricingService {
       }
 
       const price = override ?? detail.basePriceMyr;
-      if (channel === "SHOPEE_MY")
-        await this.shopee.validateListing(tx, detail.listingId, id, price);
+      const manager = this.managers[channel];
+      await manager.validateListing(tx, detail.listingId, id, price);
 
       const { priceRevision } = await tx.listing.update({
         where: { id: detail.listingId },
@@ -121,13 +130,13 @@ export class PricingService {
           syncedAt,
         },
       });
-      if (syncedAt) await this.website.publish(tx, change, syncedAt);
+      if (syncedAt) await manager.publish(change, { tx, confirmedAt: syncedAt });
       return channel === "WEBSITE" ? null : { ...change, channel };
     });
   }
 
   private async sync(change: PricingPendingUpdate): Promise<void> {
-    const manager = change.channel === "SHOPEE_MY" ? this.shopee : this.lazada;
+    const manager = this.managers[change.channel];
     try {
       await manager.publish(change);
     } catch {
