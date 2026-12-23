@@ -92,11 +92,13 @@ The create response acknowledges receipt. The `eventType = 1` result matches one
 
 A lost create response leaves the eSIM pending for a retry with the original idempotency key. The HTTP webhook returns `{"code":"0000","msg":"success"}` after saving the verified event to `prisma/provider-webhook-inbox.db`. The inbox uses a separate SQLite file with full synchronization, so the ACK can complete while the business database is write-locked. If the inbox write fails, the endpoint returns `503` for provider retry.
 
-The worker applies purchase results by the original idempotency key and deletes inbox records after the business transaction commits. A process restart can replay an unfinished record. Late acknowledgements and duplicate results preserve the terminal state. Verified order results for unmatched units are stored for processing if the worker later finds the matching key. Keep the `prisma/` directory on persistent storage, including the inbox database and its SQLite WAL sidecar.
+The worker applies purchase results by the original idempotency key and deletes inbox records after the business transaction commits. A process restart can replay an unfinished record. Late acknowledgements and duplicate results preserve the terminal state. Verified order results for unmatched units enter `PurchaseProviderEvent` in the business database for later matching. Keep the `prisma/` directory on persistent storage, including `dev.db`, `provider-webhook-inbox.db`, and their SQLite sidecars.
 
 Signed profile events (`eventType = 4`) record installation, and signed order-status events (`eventType = 5`) record evidence of non-activation, activation or use for matching eSIMs. Replayed or out-of-order status events cannot erase evidence that a card was installed, activated or used.
 
 Run `node backend/scripts/staging-recovery.mjs` from the repository root with a local Docker engine to exercise container recreation and backup recovery. The drill creates its own volumes, force-stops the app after an ACK while the business database is still locked, and takes a consistent pair of SQLite snapshots with both writers stopped. It checks recovery on the original volume and on a fresh volume restored from the snapshots, then removes the drill resources.
+
+From `backend/`, run `RUN_SQLITE_LOCK_TESTS=1 npm test` to include the 9.5-second and 12.5-second business database write-lock cases. The suite also covers process termination on both sides of the business commit, duplicate callbacks, and recovery when a client loses the ACK. Supplier lookup and burst timings are exercised against local fixtures. Real supplier retry timing and cross-host recovery in shared staging are pending.
 
 Set `ESIM_PROVIDER_BASE_URL`, `ESIM_PROVIDER_ACCOUNT_ID`, and `ESIM_PROVIDER_SECRET` to enable HTTP lookup for non-mock purchases awaiting a result. The worker looks up the known provider order number or our channel order number, validates the matching identifiers and delivery fields, and applies eligible results under the original purchase key. Missing, conflicting, or unavailable results stay pending for review. The demo purchase adapter still submits mock purchases.
 
@@ -112,7 +114,7 @@ The amount is the total supplier credit for the selected eSIM. Sending the same 
 
 Each refund snapshots the selected eSIM's known installation or usage state and its evidence timestamp at request time. Missing evidence is recorded as `UNKNOWN`. Provider credit is entered manually from the supplier confirmation for both unused and used eSIMs. Website completion supports a partial buyer refund up to the amount paid for the selected unit. The marketplace flows use the buyer amount reported by their settlement fixtures.
 
-Refund requests hold the selected QR, and buyer settlement revokes it. A successful purchase result after settlement still records the ICCID and LPA for reconciliation. Buyer order reads continue to hide that QR. The HTTP tests cover before-activation refunds, partial refunds after use and late purchase callbacks on all three channels.
+Refund requests hold the selected QR. Rejecting or withdrawing a pending case restores access to an issued eSIM and allows a new refund request ID. Buyer settlement revokes access and prevents a claimed but undispatched purchase from starting. An already dispatched purchase can still report its result after settlement. Its ICCID and LPA are recorded for reconciliation, and buyer reads continue to hide that QR. The HTTP tests cover refund release and late callbacks on all three channels and exercise the shared dispatch guard.
 
 
 ## Shopee MY and Lazada MY mock demo
