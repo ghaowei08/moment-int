@@ -6,15 +6,17 @@ import {
 } from "../../../libs/marketplace/marketplace.validation";
 import { AuthService } from "../../auth/auth.service";
 import { bodyObject } from "../../helper/validation";
-import type {
-  RefundManager,
-  RefundMarketplaceRequest,
-} from "../../interface/refund.interface";
+import type { RefundMarketplaceRequest } from "../../interface/refund.interface";
+import { RefundManager } from "../../refund/refund.manager";
 import { lazadaData } from "./lazada.validation";
 
 @Injectable()
-export class LazadaRefundManager implements RefundManager {
-  constructor(private readonly auth: AuthService) {}
+export class LazadaRefundManager extends RefundManager {
+  readonly channel = "LAZADA_MY";
+
+  constructor(private readonly auth: AuthService) {
+    super();
+  }
 
   readRefund(
     raw: unknown,
@@ -52,7 +54,7 @@ export class LazadaRefundManager implements RefundManager {
         : undefined;
     if (settled) requireMyr(settled.currency);
     return {
-      channel: "LAZADA_MY",
+      channel: this.channel,
       externalOrderId,
       externalLineId,
       requestId: reverseOrderId + ":" + reverseLineId,

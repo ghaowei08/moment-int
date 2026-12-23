@@ -11,21 +11,29 @@ import { WebsiteRefundManager } from "../channels/website/website-refund.manager
 import { bodyObject } from "../helper/validation";
 import { PrismaService } from "../database/prisma.service";
 import type {
-  RefundManager,
   RefundMarketplaceRequest,
   RefundRelease,
   RefundTarget,
   RefundWebsiteRequest,
 } from "../interface/refund.interface";
+import type { RefundManager } from "./refund.manager";
 
 @Injectable()
 export class RefundService {
+  private readonly managers: ReadonlyMap<string, RefundManager>;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly website: WebsiteRefundManager,
-    private readonly shopee: ShopeeRefundManager,
-    private readonly lazada: LazadaRefundManager,
-  ) {}
+    shopee: ShopeeRefundManager,
+    lazada: LazadaRefundManager,
+  ) {
+    this.managers = new Map<string, RefundManager>([
+      ["website", website],
+      ["shopee", shopee],
+      ["lazada", lazada],
+    ]);
+  }
 
   receiveRefund(
     channel: string,
@@ -74,16 +82,9 @@ export class RefundService {
   }
 
   private manager(channel: string): RefundManager {
-    switch (channel) {
-      case "website":
-        return this.website;
-      case "shopee":
-        return this.shopee;
-      case "lazada":
-        return this.lazada;
-      default:
-        throw new BadRequestException("Unsupported refund channel");
-    }
+    const manager = this.managers.get(channel);
+    if (!manager) throw new BadRequestException("Unsupported refund channel");
+    return manager;
   }
 
   private requestWebsiteRefund({

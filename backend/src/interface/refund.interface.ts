@@ -22,10 +22,6 @@ export interface RefundMarketplaceRequest {
 
 export type RefundRequest = RefundWebsiteRequest | RefundMarketplaceRequest;
 
-export interface RefundManager {
-  readRefund(input: unknown, authorization: string | undefined): RefundRequest | undefined;
-}
-
 export interface RefundTarget {
   unitId?: string;
   externalLineId?: string;

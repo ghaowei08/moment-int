@@ -7,15 +7,17 @@ import {
 } from "../../../libs/marketplace/marketplace.validation";
 import { AuthService } from "../../auth/auth.service";
 import { bodyObject, requiredText } from "../../helper/validation";
-import type {
-  RefundManager,
-  RefundMarketplaceRequest,
-} from "../../interface/refund.interface";
+import type { RefundMarketplaceRequest } from "../../interface/refund.interface";
+import { RefundManager } from "../../refund/refund.manager";
 import { quantity, shopeeLineId } from "./shopee.validation";
 
 @Injectable()
-export class ShopeeRefundManager implements RefundManager {
-  constructor(private readonly auth: AuthService) {}
+export class ShopeeRefundManager extends RefundManager {
+  readonly channel = "SHOPEE_MY";
+
+  constructor(private readonly auth: AuthService) {
+    super();
+  }
 
   readRefund(
     raw: unknown,
@@ -54,7 +56,7 @@ export class ShopeeRefundManager implements RefundManager {
       );
     }
     return {
-      channel: "SHOPEE_MY",
+      channel: this.channel,
       requestId,
       externalOrderId: id(detail.order_sn, "order_sn"),
       externalLineId: shopeeLineId(returns[0]),

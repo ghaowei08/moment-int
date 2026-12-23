@@ -6,14 +6,16 @@ import {
   positiveDecimalUnits,
   requiredText,
 } from "../../helper/validation";
-import type {
-  RefundManager,
-  RefundWebsiteRequest,
-} from "../../interface/refund.interface";
+import type { RefundWebsiteRequest } from "../../interface/refund.interface";
+import { RefundManager } from "../../refund/refund.manager";
 
 @Injectable()
-export class WebsiteRefundManager implements RefundManager {
-  constructor(private readonly auth: AuthService) {}
+export class WebsiteRefundManager extends RefundManager {
+  readonly channel = "WEBSITE";
+
+  constructor(private readonly auth: AuthService) {
+    super();
+  }
 
   buyerCredential(authorization: string | undefined): string {
     return this.auth.buyerCredential(authorization);
@@ -26,7 +28,7 @@ export class WebsiteRefundManager implements RefundManager {
     const deliveryCredentialHash = this.buyerCredential(authorization);
     const body = bodyObject(input);
     return {
-      channel: "WEBSITE",
+      channel: this.channel,
       deliveryCredentialHash,
       orderId: requiredText(body.orderId, "orderId"),
       requestId: requiredText(body.requestId, "requestId"),
